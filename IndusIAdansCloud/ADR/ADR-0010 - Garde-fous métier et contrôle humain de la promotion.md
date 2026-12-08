@@ -7,7 +7,7 @@
 
 ## Context
 
-Le modèle est réentraîné en prod dès que `RETRAIN_MIN_NEW_ORDERS` (500) nouvelles commandes étiquetées sont arrivées (ADR-0009). Jusqu'ici, la promotion était **entièrement automatique** : un candidat au `roc_auc` strictement supérieur à celui du champion, mesuré sur le même jeu d'évaluation (ADR-0002, mise à jour du 2026-11-18), devenait champion, et l'API le chargeait dans la minute. L'humain n'intervenait qu'après coup, par un rollback.
+Le modèle est réentraîné en prod dès que `RETRAIN_MIN_NEW_ORDERS` (500 à l'époque, 40 000 depuis le 2026-12-08) nouvelles commandes étiquetées sont arrivées (ADR-0009). Jusqu'ici, la promotion était **entièrement automatique** : un candidat au `roc_auc` strictement supérieur à celui du champion, mesuré sur le même jeu d'évaluation (ADR-0002, mise à jour du 2026-11-18), devenait champion, et l'API le chargeait dans la minute. L'humain n'intervenait qu'après coup, par un rollback.
 
 Or le `roc_auc` mesure la qualité du **classement** des commandes, pas les décisions prises **au seuil** (0,5), qui sont celles que voit le métier. Un modèle peut gagner en `roc_auc` et pourtant :
 

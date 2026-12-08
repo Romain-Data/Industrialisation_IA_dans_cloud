@@ -252,7 +252,7 @@ Toute la configuration passe par des variables d'environnement ([`src/config.py`
 | `ERP_MONGO_DATABASE` / `ERP_MONGO_COLLECTION` | `livraison_express` / `orders` | Base et collection des commandes ERP |
 | `ERP_IMPORT_BATCH_SIZE` | `1000` | Taille des lots lus par l'ETL ERP |
 | `ERP_PIPELINE_CRON` | `0 * * * *` | Planification du flow Prefect `erp-pipeline` |
-| `RETRAIN_MIN_NEW_ORDERS` | `500` | Nouvelles commandes étiquetées nécessaires pour réentraîner |
+| `RETRAIN_MIN_NEW_ORDERS` | `40000` | Nouvelles commandes étiquetées nécessaires pour réentraîner (environ une journée d'ERP en prod) |
 | `MODEL_MONITORING_CRON` | `0 6 * * *` | Planification du flow Prefect `model-monitoring` |
 | `MODEL_MONITORING_WINDOW_DAYS` | `7` | Période surveillée par le monitoring du modèle |
 | `MODEL_RELOAD_INTERVAL_SECONDS` | `60` | Vérification du champion par l'API (0 : désactivée) |

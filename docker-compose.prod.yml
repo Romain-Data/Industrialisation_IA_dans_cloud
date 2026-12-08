@@ -23,7 +23,7 @@ x-app-env: &app-env
   ERP_MONGO_URI: ${ERP_MONGO_URI:?définir ERP_MONGO_URI (base analytique de l'ERP)}
   TRAINING_SOURCE: ducklake
   ERP_PIPELINE_CRON: ${ERP_PIPELINE_CRON:-0 * * * *}
-  RETRAIN_MIN_NEW_ORDERS: ${RETRAIN_MIN_NEW_ORDERS:-500}
+  RETRAIN_MIN_NEW_ORDERS: ${RETRAIN_MIN_NEW_ORDERS:-40000}
   MODEL_RELOAD_INTERVAL_SECONDS: "60"
   PREFECT_API_URL: http://prefect-server:4200/api
   # Pas de valeur par défaut pour le mot de passe : il vient de l'environnement (ADR-0005).
