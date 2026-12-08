@@ -1,0 +1,1 @@
+{"name": "Moniteur en échec", "ruleType": "check_down", "config": {}, "severity": "critical", "cooldownMinutes": 15}

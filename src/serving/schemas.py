@@ -155,6 +155,13 @@ class ReadinessStatus(BaseModel):
     version: str | None = None
 
 
+class SystemHealthStatus(BaseModel):
+    """Bilan de santé de tous les composants (ADR-0014) ; informatif, toujours 200."""
+    status: Literal["ok", "degraded"]
+    checks: dict[str, str]
+    version: str | None = None
+
+
 class Error(BaseModel):
     """Erreur au format commun à toutes les routes."""
     error: str = Field(description="Code d'erreur stable", examples=["validation_error"])

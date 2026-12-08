@@ -18,8 +18,10 @@ Le projet tourne sur ce VPS sous forme de conteneurs gérés par Coolify, avec d
 | Serveur Prefect (ADR-0009) | prod | 512 Mo | 0,5 |
 | Orchestrateur Prefect (ETL + entraînement) | prod | 1,5 Go | 1 |
 | ERP simulé : MongoDB, PostgreSQL, simulateur (ADR-0009) | prod | 512 Mo + 256 Mo + 128 Mo | 0,5 + 0,5 + 0,25 |
+| RabbitMQ (ADR-0013) | preprod et prod | 256 Mo chacun | 0,5 chacun |
+| Traceway, supervision des deux environnements (ADR-0014) | une instance | 1 Go | 0,5 |
 
-Les autres services utilisés sont gratuits pour un dépôt public : GitHub, GitHub Actions et GitHub Container Registry. C'est aussi le cas de Coolify (auto-hébergé), MLflow, Prefect et DuckLake (open source, auto-hébergés).
+Les autres services utilisés sont gratuits pour un dépôt public : GitHub, GitHub Actions et GitHub Container Registry. C'est aussi le cas de Coolify (auto-hébergé), MLflow, Prefect, DuckLake, Traceway et Evidently (open source, auto-hébergés). Evidently tourne dans l'orchestrateur, sans mémoire réservée en plus (ADR-0017).
 
 Il faut aussi chiffrer le temps humain : la construction du projet, puis son exploitation.
 
@@ -34,7 +36,9 @@ La quote-part est la mémoire maximale réservée par le projet, rapportée aux 
 | Périmètre | Mémoire réservée | Part du VPS | Coût annuel | Coût mensuel |
 |---|---|---|---|---|
 | Initial (17/11) : API + PostgreSQL en preprod et en prod | 2,5 Go | 31 % | ≈ 40 € | ≈ 3,3 € |
-| Actuel (20/11) : + Prefect et ERP simulé en prod | 5,4 Go | 67 % | ≈ 86 € | ≈ 7,2 € |
+| 20/11 : + Prefect et ERP simulé en prod | 5,4 Go | 67 % | ≈ 86 € | ≈ 7,2 € |
+| 20/11 : + RabbitMQ en preprod et en prod | 5,9 Go | 74 % | ≈ 94 € | ≈ 7,9 € |
+| Actuel (08/12) : + Traceway (supervision) | 6,9 Go | 86 % | ≈ 110 € | ≈ 9,2 € |
 | Nom de domaine (sous-domaines `express-delivery*`) | — | — | 0 € de plus (13,80 € déjà payés) | — |
 | GitHub, Actions, GHCR, logiciels open source | — | — | 0 € | 0 € |
 
@@ -64,10 +68,11 @@ Estimation, en jours de travail d'une personne :
 | ETL depuis l'ERP (MongoDB), orchestration Prefect | 4 |
 | Docker, CI/CD GitHub Actions, Coolify (preprod et prod), sécurité | 6 |
 | Tests, documentation (README, ADR, schémas) | 4 |
-| **Total de construction** | **≈ 27 jours** |
+| Supervision : Traceway, OpenTelemetry, Evidently (ADR-0014 à 0017) | 3 |
+| **Total de construction** | **≈ 30 jours** |
 | **Exploitation** : mises à jour, surveillance, réentraînements à valider, rollbacks | **≈ 1 à 2 jours par mois** |
 
-Avec une hypothèse de **400 € par jour** (taux journalier d'un profil data / MLOps junior en prestation, à adapter), on obtient environ **10 800 €** pour la construction et **400 à 800 € par mois** pour l'exploitation. Le temps humain représente l'essentiel du coût, très loin devant l'infrastructure.
+Avec une hypothèse de **400 € par jour** (taux journalier d'un profil data / MLOps junior en prestation, à adapter), on obtient environ **12 000 €** pour la construction et **400 à 800 € par mois** pour l'exploitation. Le temps humain représente l'essentiel du coût, très loin devant l'infrastructure.
 
 ### Justification
 
@@ -103,7 +108,7 @@ Avec une hypothèse de **400 € par jour** (taux journalier d'un profil data / 
 
 ## Links
 
-- Related ADRs : [[ADR-0003 - Choix de la plateforme de déploiement]], [[ADR-0004 - Stratégie de déploiement]], [[ADR-0009 - Orchestration du réentraînement]], [[ADR-0012 - Conformité RGPD]]
+- Related ADRs : [[ADR-0003 - Choix de la plateforme de déploiement]], [[ADR-0004 - Stratégie de déploiement]], [[ADR-0009 - Orchestration du réentraînement]], [[ADR-0012 - Conformité RGPD]], [[ADR-0013 - RabbitMQ et interface temps réel du logisticien]], [[ADR-0014 - Monitoring des métriques et de l'état de santé avec Traceway]]
 - External references :
   - [Scaleway : prix des Serverless Containers](https://www.scaleway.com/en/pricing/serverless/)
   - [Scaleway : mise à jour des prix (2026)](https://www.scaleway.com/en/blog/a-transparent-update-on-scaleway-pricing/)

@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: eligibilite-livraison-express API
-  version: 2.1.0
+  version: 2.2.0
   description: |
     API de prédiction d'éligibilité à la livraison express.
 
@@ -21,6 +21,9 @@ info:
     compatibles avec 2.0.0 : historique des prédictions (`GET /v1/predictions`), flux
     Server-Sent Events (`GET /v1/events/predictions`, événement `PredictionEvent`) et
     flux temps réel des commandes de l'ERP piloté par le logisticien (`/v1/erp-stream`).
+
+    Version 2.2.0 (séance 7, ADR-0014) : ajout compatible avec 2.1.0, bilan de santé du
+    système entier (`GET /health/system`, schéma `SystemHealthStatus`).
   license:
     name: Usage pédagogique
 servers:
@@ -80,6 +83,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReadinessStatus"
+
+  /health/system:
+    get:
+      tags: [health]
+      operationId: getSystemHealth
+      summary: État de santé du système entier
+      description: |
+        Bilan informatif de tous les composants (ADR-0014) : ceux de `/health/ready`, plus le
+        registre de modèles, l'orchestrateur et la fraîcheur de l'import ERP. Répond toujours
+        200 ; `status` vaut `degraded` si un composant va mal. Ne sert pas à router le trafic.
+      x-session: 7
+      responses:
+        "200":
+          description: Bilan des composants
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemHealthStatus"
 
   /v1/orders:
     post:
@@ -756,6 +777,27 @@ components:
           example:
             model: loaded
             order_store: reachable
+        version:
+          type: string
+
+    SystemHealthStatus:
+      type: object
+      required: [status, checks]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+          example: ok
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            model: loaded
+            queue: reachable
+            model_registry: reachable
+            orchestrator: reachable
+            erp_import: recent
         version:
           type: string
 

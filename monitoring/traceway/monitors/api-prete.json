@@ -1,0 +1,9 @@
+{
+  "name": "API prête",
+  "checkType": "http",
+  "intervalSeconds": 60,
+  "timeoutSeconds": 5,
+  "failureThreshold": 3,
+  "path": "/health/ready",
+  "config": {"method": "GET", "followRedirects": true, "assertions": {"statusCodes": [200]}}
+}

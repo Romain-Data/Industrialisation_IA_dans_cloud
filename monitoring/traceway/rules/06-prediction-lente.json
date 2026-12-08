@@ -1,0 +1,1 @@
+{"name": "Prédiction asynchrone lente", "ruleType": "task_duration_threshold", "config": {"taskName": "worker.handle_order", "thresholdMs": 500, "lookbackMinutes": 10}, "severity": "warning", "cooldownMinutes": 30}

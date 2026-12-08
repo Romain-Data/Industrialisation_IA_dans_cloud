@@ -17,14 +17,20 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind
+
 from src.abstraction.order_queue import OrderQueue
 from src.abstraction.order_repository import OrderRepository
 from src.abstraction.order_store import OrderStore
 from src.domain.exceptions import RepositoryUnavailableError
 from src.etl.erp_import import validated_row
+from src.infrastructure.telemetry import inject_trace_context
+from src.serving import metrics
 from src.serving.events import order_created_event
 
 logger = logging.getLogger(__name__)
+tracer = trace.get_tracer("express-delivery.erp-stream")
 
 
 class ErpUnavailableError(RuntimeError):
@@ -130,8 +136,13 @@ class ErpStream:
             if row is None:
                 logger.warning("Commande ERP %s ignorée : %s", order.order_id, "; ".join(errors))
             elif self._store.import_orders([row]):
-                # Nouvelle commande : même suite qu'une commande reçue par l'API.
-                self._queue.publish(order_created_event(row))
+                # Nouvelle commande : même suite qu'une commande reçue par l'API. Une trace
+                # par commande, poursuivie par le worker (ADR-0015).
+                with tracer.start_as_current_span(
+                    "erp_stream.order", kind=SpanKind.PRODUCER, attributes={"order_id": row["order_id"]}
+                ):
+                    self._queue.publish(order_created_event(row), inject_trace_context())
+                metrics.erp_stream_orders.add(1)
                 imported += 1
             with self._lock:
                 self._position = order.order_id or self._position

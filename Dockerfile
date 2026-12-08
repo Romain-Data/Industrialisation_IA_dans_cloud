@@ -53,7 +53,7 @@ RUN groupadd --system app && useradd --system --gid app --home-dir /app app
 
 WORKDIR /app
 
-COPY --chown=app:app alembic.ini ./
+COPY --chown=app:app alembic.ini pyproject.toml ./
 COPY --chown=app:app migrations ./migrations
 COPY --chown=app:app src ./src
 COPY --chown=app:app docker-entrypoint.sh ./
