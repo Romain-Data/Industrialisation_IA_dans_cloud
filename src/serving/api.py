@@ -217,6 +217,16 @@ def get_system_health(
     return SystemHealthStatus(status=status, checks=states, version=MODEL_VERSION)
 
 
+# Les sondes externes (UptimeRobot…) interrogent souvent en HEAD : même réponse, sans corps.
+# Hors du contrat OpenAPI, qui ne décrit que GET.
+for _path, _endpoint in (
+    ("/health", get_health),
+    ("/health/ready", get_readiness),
+    ("/health/system", get_system_health),
+):
+    router.add_api_route(_path, _endpoint, methods=["HEAD"], include_in_schema=False)
+
+
 @router.get("/metrics", tags=["metrics"], operation_id="getMetrics", response_class=Response)
 def get_metrics() -> Response:
     """Métriques au format d'exposition Prometheus (contrat, séance 7 ; ADR-0014)."""
