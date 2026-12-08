@@ -1,0 +1,1 @@
+{"name": "Dérive des données du modèle", "ruleType": "metric_threshold", "config": {"metricName": "ml.drift.share", "aggregation": "max", "operator": "gte", "thresholdValue": 0.5, "lookbackMinutes": 120}, "severity": "warning", "cooldownMinutes": 1440}

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "Express Delivery : système",
-  "description": "État et performance du système entier : API, traitement asynchrone des commandes et modèle (ADR-0014). Compteurs en temporalité delta : totaux par intervalle.",
+  "description": "État et performance du système entier : API, traitement asynchrone des commandes et modèle, dérive et performance réelle comprises (ADR-0014, ADR-0017). Compteurs en temporalité delta : totaux par intervalle.",
   "widgets": [
     {
       "id": "api_requests_status",
@@ -103,6 +103,33 @@
           {"type": "metric", "name": "ml.training.roc_auc", "aggregation": "last", "label": "ROC AUC"},
           {"type": "metric", "name": "ml.training.precision", "aggregation": "last", "label": "Précision"},
           {"type": "metric", "name": "ml.training.recall", "aggregation": "last", "label": "Rappel"}
+        ]
+      }
+    },
+    {
+      "id": "production_scores",
+      "title": "Modèle : performance réelle (monitoring quotidien, 7 jours)",
+      "widgetType": "line_chart",
+      "config": {
+        "showLegend": true, "min": 0, "max": 1,
+        "thresholds": [{"value": 0.85, "color": "#ef4444"}],
+        "sources": [
+          {"type": "metric", "name": "ml.production.roc_auc", "aggregation": "last", "label": "ROC AUC"},
+          {"type": "metric", "name": "ml.production.precision", "aggregation": "last", "label": "Précision"},
+          {"type": "metric", "name": "ml.production.recall", "aggregation": "last", "label": "Rappel"}
+        ]
+      }
+    },
+    {
+      "id": "model_drift",
+      "title": "Modèle : dérive (monitoring quotidien)",
+      "widgetType": "line_chart",
+      "config": {
+        "showLegend": true, "min": 0,
+        "sources": [
+          {"type": "metric", "name": "ml.drift.share", "aggregation": "last", "label": "Part des variables en dérive"},
+          {"type": "metric", "name": "ml.positive_rate.shift", "aggregation": "last", "label": "Écart de la part d'éligibles"},
+          {"type": "metric", "name": "ml.production.roc_auc_drop", "aggregation": "last", "label": "Baisse de ROC AUC"}
         ]
       }
     },

@@ -1,0 +1,1 @@
+{"name": "Précision réelle du modèle trop basse", "ruleType": "metric_threshold", "config": {"metricName": "ml.production.precision", "aggregation": "min", "operator": "lt", "thresholdValue": 0.85, "lookbackMinutes": 120}, "severity": "critical", "cooldownMinutes": 1440}

@@ -1,6 +1,6 @@
 # ADR-0017 : Monitoring de la performance du modèle avec Evidently
 
-- Status: Accepted (mise en œuvre en cours)
+- Status: Accepted (mis en œuvre)
 - Date: 2026-12-08
 - Deciders: Romain
 - Tags: `monitoring`, `ml`, `drift`, `mlflow`
@@ -29,7 +29,7 @@ Nous mesurons la dérive et la performance réelle du modèle avec **Evidently**
 
 Un nouveau flow Prefect (`src/orchestration/flows.py`), lancé **une fois par jour** (`MODEL_MONITORING_CRON`, par défaut `0 6 * * *`), et à la demande depuis l'interface Prefect. Sa tâche `monitor-model` :
 
-1. **Référence** : les données d'entraînement du champion, lues dans le snapshot DuckLake enregistré dans son run MLflow.
+1. **Référence** : les données d'entraînement du champion, lues dans le snapshot DuckLake enregistré dans son run MLflow. Un champion entraîné sur les données synthétiques est comparé à ces mêmes données (le générateur est déterministe) ; à défaut, à l'historique étiqueté antérieur à la période. La probabilité de référence est celle que le champion donne à ces données.
 2. **Période courante** : les commandes reçues et prédites ces **7 derniers jours** (`MODEL_MONITORING_WINDOW_DAYS`), jointes à leur prédiction et, quand elle est connue, à leur vraie réponse.
 3. **Rapport Evidently** :
    - dérive des 12 variables du modèle (`FEATURE_COLUMNS`), avec les tests par défaut d'Evidently selon le type de variable ;
@@ -45,7 +45,8 @@ Si moins de `MIN_MONITORING_ROWS = 200` commandes ont une réponse connue sur la
 | Jauge (attribut `model_version`) | Source | Alerte |
 |---|---|---|
 | `ml.production.precision` | qualité réelle sur 7 jours | < 0,85, le seuil `MIN_PRECISION` de l'ADR-0010 |
-| `ml.production.roc_auc` | qualité réelle sur 7 jours | baisse de plus de 0,05 par rapport au score d'entraînement du champion |
+| `ml.production.roc_auc` | qualité réelle sur 7 jours | — (suivi) |
+| `ml.production.roc_auc_drop` | score d'entraînement de la version moins son score réel | > 0,05 |
 | `ml.drift.share` | part des variables en dérive | ≥ 0,5 (dérive du jeu de données au sens d'Evidently) |
 | `ml.positive_rate.shift` | écart de la part d'éligibles avec l'entraînement | > 0,05, le seuil `MAX_POSITIVE_RATE_SHIFT` de l'ADR-0010 |
 | `ml.training.roc_auc`, `ml.training.precision` | dernier entraînement (ADR-0016) | — (suivi seulement) |
@@ -55,6 +56,8 @@ Si moins de `MIN_MONITORING_ROWS = 200` commandes ont une réponse connue sur la
 ### Exécution
 
 - Evidently est ajouté au groupe de dépendances `orchestration` : il est présent dans l'image de l'orchestrateur, pas dans celle de l'API.
+- Evidently 0.7.23, sa dernière version, ne fonctionne pas avec pandas 3.1 ([evidently#1974](https://github.com/evidentlyai/evidently/issues/1974)) : pandas est limité à `<3.1`, à relâcher quand la correction sera publiée.
+- Evidently envoie par défaut des statistiques d'usage à son éditeur : elles sont désactivées (`DO_NOT_TRACK=1`), rien ne sort du VPS (ADR-0012). Les rapports HTML sont autonomes (environ 4 Mo, sans script externe).
 - Le flow tourne dans le processus `serve()` existant, sans service de plus.
 - La logique de calcul (préparation des jeux, seuils) est dans `src/training/monitoring.py`. Evidently n'y est appelé qu'à un seul endroit.
 
