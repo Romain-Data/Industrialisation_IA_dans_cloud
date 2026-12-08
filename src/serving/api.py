@@ -4,12 +4,15 @@ flux temps réel du logisticien (ADR-0013)."""
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
+from opentelemetry import trace
+from opentelemetry.trace import Status, StatusCode
 
 from src.abstraction.order_queue import OrderQueue
 from src.abstraction.order_repository import OrderRepository
@@ -17,23 +20,35 @@ from src.abstraction.order_store import DuplicateOrderError, OrderStore
 from src.abstraction.prediction_events import PredictionEvents
 from src.config import (
     DATABASE_URL,
+    ERP_IMPORT_MAX_AGE_MINUTES,
     ERP_MONGO_COLLECTION,
     ERP_MONGO_DATABASE,
     ERP_MONGO_URI,
     ERP_STREAM_POLL_SECONDS,
+    LOG_LEVEL,
     MODEL_RELOAD_INTERVAL_SECONDS,
     MODEL_VERSION,
+    PREFECT_API_URL,
     PROJECT_NAME,
     RABBITMQ_ORDERS_QUEUE,
     RABBITMQ_PREDICTIONS_EXCHANGE,
     RABBITMQ_URL,
 )
 from src.domain.classifier import Classifier
+from src.etl.erp_import import SOURCE as ERP_IMPORT_SOURCE
 from src.infrastructure.dev.order_queue import InMemoryOrderQueue
 from src.infrastructure.dev.prediction_events import InMemoryPredictionEvents
+from src.infrastructure.import_journal import SqlAlchemyImportJournal
 from src.infrastructure.mongo_order_repository import MongoOrderRepository
 from src.infrastructure.order_store import SqlAlchemyOrderStore
 from src.infrastructure.rabbitmq import RabbitMQOrderQueue, RabbitMQPredictionEvents
+from src.infrastructure.telemetry import (
+    fastapi_telemetry,
+    inject_trace_context,
+    prometheus_text,
+    setup_telemetry,
+)
+from src.serving import metrics
 from src.serving.broadcaster import SseBroadcaster, event_stream
 from src.serving.dependencies import (
     get_broadcaster,
@@ -61,9 +76,20 @@ from src.serving.schemas import (
     Prediction,
     PredictionList,
     ReadinessStatus,
+    SystemHealthStatus,
 )
 from src.serving.service import compute_prediction
+from src.serving.system_health import (
+    NOT_MONITORED,
+    erp_import_state,
+    prefect_state,
+    registry_state,
+    system_health,
+)
 from src.serving.worker import OrderWorker
+
+# Métriques Prometheus (/metrics) et, si configuré, export OTLP vers Traceway (ADR-0014).
+setup_telemetry("express-delivery-api", prometheus=True, log_level=LOG_LEVEL)
 
 router = APIRouter()
 STATIC_DIR = Path(__file__).parent / "static"
@@ -92,7 +118,14 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
 
 
 async def internal_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    """Erreur inattendue -> 500 avec un message générique, sans détail interne (ADR-0005)."""
+    """Erreur inattendue -> 500 avec un message générique, sans détail interne (ADR-0005).
+
+    L'exception est enregistrée sur le span de la requête : Traceway en fait une « Issue »
+    (le détail reste dans la supervision, jamais dans la réponse).
+    """
+    span = trace.get_current_span()
+    span.record_exception(exc)
+    span.set_status(Status(StatusCode.ERROR, type(exc).__name__))
     return error_response(500, "internal_error", "Erreur interne.")
 
 
@@ -116,13 +149,7 @@ def get_readiness(
     worker: OrderWorker = Depends(get_worker),
 ) -> JSONResponse:
     """Sonde de disponibilité : modèle, base, schéma, file et worker (503 si un contrôle échoue)."""
-    checks = {
-        "model": "loaded" if model is not None else "not_loaded",
-        "order_store": "reachable" if order_store.ping() else "unreachable",
-        "schema": "up_to_date" if order_store.schema_is_current() else "outdated",
-        "queue": "reachable" if order_queue.ping() else "unreachable",
-        "worker": "running" if worker.is_alive() else "stopped",
-    }
+    checks = readiness_checks(model, order_store, order_queue, worker)
     ready = checks == {
         "model": "loaded",
         "order_store": "reachable",
@@ -140,6 +167,61 @@ def get_readiness(
         status_code=200 if ready else 503,
         content=body.model_dump(exclude_none=True),
     )
+
+
+def readiness_checks(
+    model: Classifier | None, order_store: OrderStore, order_queue: OrderQueue, worker: OrderWorker
+) -> dict[str, str]:
+    """Contrôles de /health/ready : ce dont dépendent les prédictions."""
+    return {
+        "model": "loaded" if model is not None else "not_loaded",
+        "order_store": "reachable" if order_store.ping() else "unreachable",
+        "schema": "up_to_date" if order_store.schema_is_current() else "outdated",
+        "queue": "reachable" if order_queue.ping() else "unreachable",
+        "worker": "running" if worker.is_alive() else "stopped",
+    }
+
+
+@router.get(
+    "/health/system",
+    tags=["health"],
+    operation_id="getSystemHealth",
+    response_model=SystemHealthStatus,
+)
+def get_system_health(
+    request: Request,
+    model: Classifier | None = Depends(get_model),
+    order_store: OrderStore = Depends(get_order_store),
+    order_queue: OrderQueue = Depends(get_order_queue),
+    worker: OrderWorker = Depends(get_worker),
+) -> SystemHealthStatus:
+    """Bilan de tous les composants (ADR-0014) : toujours 200, `degraded` si l'un va mal.
+
+    L'orchestrateur et l'import ERP ne sont surveillés que si PREFECT_API_URL est défini.
+    """
+    state = request.app.state
+    checks = {
+        name: (lambda value=value: value)
+        for name, value in readiness_checks(model, order_store, order_queue, worker).items()
+    }
+    checks["model_registry"] = lambda: registry_state(state.reloader.registry_reachable)
+    if state.prefect_api_url:
+        checks["orchestrator"] = lambda: prefect_state(state.prefect_api_url)
+        checks["erp_import"] = lambda: erp_import_state(
+            state.import_journal.last_import_at(ERP_IMPORT_SOURCE),
+            timedelta(minutes=ERP_IMPORT_MAX_AGE_MINUTES),
+        )
+    else:
+        checks["orchestrator"] = checks["erp_import"] = lambda: NOT_MONITORED
+    status, states = system_health(checks)
+    return SystemHealthStatus(status=status, checks=states, version=MODEL_VERSION)
+
+
+@router.get("/metrics", tags=["metrics"], operation_id="getMetrics", response_class=Response)
+def get_metrics() -> Response:
+    """Métriques au format d'exposition Prometheus (contrat, séance 7 ; ADR-0014)."""
+    body, content_type = prometheus_text()
+    return Response(content=body, media_type=content_type)
 
 
 @router.post(
@@ -181,7 +263,8 @@ def accept_order(
     Chemin commun aux commandes reçues et aux commandes de démonstration (ADR-0013).
     """
     order_store.save(order_data)
-    order_queue.publish(order_created_event(order_data))
+    # Le worker poursuit la trace de la requête (ADR-0015).
+    order_queue.publish(order_created_event(order_data), inject_trace_context())
 
 
 @router.get(
@@ -258,13 +341,15 @@ def create_prediction(
         return error_response(503, "model_unavailable", "Le modèle n'est pas chargé.")
 
     try:
-        return compute_prediction(
+        prediction = compute_prediction(
             order.order_id or new_order_id(),
             order.model_dump(exclude={"order_id"}),
             model,
         )
     except ValueError as error:
         return error_response(422, "validation_error", str(error))
+    metrics.record_prediction(prediction)
+    return prediction
 
 
 @router.get(
@@ -388,6 +473,7 @@ def create_app(
     rabbitmq_url: str | None = RABBITMQ_URL,
     erp_source_factory: Callable[[], OrderRepository] | None = None,
     erp_poll_seconds: float = ERP_STREAM_POLL_SECONDS,
+    prefect_api_url: str | None = PREFECT_API_URL,
 ) -> FastAPI:
     """Construit l'application ; les dépendances sont injectables pour les tests."""
 
@@ -407,14 +493,19 @@ def create_app(
         # Recharge le champion quand l'orchestrateur en promeut un nouveau (ADR-0009).
         app.state.reloader = ModelReloader(version_reader, load_champion, reload_interval)
         app.state.reloader.start(version if app.state.model is not None else None)
+        app.state.reloader.registry_reachable = True  # le champion vient d'être lu
+        metrics.observe_served_model(lambda: app.state.reloader.current_version)
 
         app.state.order_store = SqlAlchemyOrderStore(database_url)
+        app.state.import_journal = SqlAlchemyImportJournal(database_url)
+        app.state.prefect_api_url = prefect_api_url
         # RabbitMQ si RABBITMQ_URL est défini (préprod, prod), sinon en mémoire (ADR-0013).
         app.state.order_queue = order_queue or (
             RabbitMQOrderQueue(rabbitmq_url, RABBITMQ_ORDERS_QUEUE)
             if rabbitmq_url
             else InMemoryOrderQueue()
         )
+        metrics.observe_queue_depth(app.state.order_queue.depth)
         app.state.prediction_events = prediction_events or (
             RabbitMQPredictionEvents(rabbitmq_url, RABBITMQ_PREDICTIONS_EXCHANGE)
             if rabbitmq_url
@@ -451,6 +542,7 @@ def create_app(
         version=MODEL_VERSION,
         description="API de prédiction d'éligibilité à la livraison express.",
         lifespan=lifespan,
+        telemetry=fastapi_telemetry(),
     )
     app.include_router(router)
     app.add_exception_handler(RequestValidationError, validation_error_handler)

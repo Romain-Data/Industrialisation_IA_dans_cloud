@@ -12,6 +12,8 @@ import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
+from src.serving import metrics
+
 logger = logging.getLogger(__name__)
 
 KEEPALIVE_SECONDS = 15.0
@@ -60,6 +62,7 @@ def _put_or_drop(queue: asyncio.Queue, event: dict[str, Any]) -> None:
     try:
         queue.put_nowait(event)
     except asyncio.QueueFull:
+        metrics.sse_events_dropped.add(1)
         logger.warning("Navigateur trop lent : événement de prédiction abandonné.")
 
 

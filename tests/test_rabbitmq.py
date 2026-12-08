@@ -10,6 +10,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
+from src.abstraction.order_queue import TRACE_CONTEXT_KEY
 from src.infrastructure.rabbitmq import RabbitMQOrderQueue, RabbitMQPredictionEvents
 from src.serving.api import create_app
 from tests.conftest import NO_RELOAD, FakeModel, wait_for
@@ -93,3 +94,24 @@ def test_api_with_rabbitmq_end_to_end(database_url, valid_order):
         )
 
     assert prediction == order_id
+
+
+def test_order_queue_carries_trace_context_in_amqp_headers(queue):
+    traceparent = "00-" + "1" * 32 + "-" + "2" * 16 + "-01"
+    queue.publish({"event_id": "traced"}, {"traceparent": traceparent})
+    queue.publish({"event_id": "plain"})
+
+    traced = queue.consume(timeout=1)
+    plain = queue.consume(timeout=1)
+
+    assert traced["event_id"] == "traced"
+    assert traced[TRACE_CONTEXT_KEY] == {"traceparent": traceparent}
+    assert plain == {"event_id": "plain"}
+
+
+def test_order_queue_reports_its_depth(queue):
+    assert queue.depth() == 0
+    queue.publish({"event_id": "1"})
+    queue.publish({"event_id": "2"})
+
+    assert wait_for(lambda: queue.depth() if queue.depth() == 2 else None) == 2

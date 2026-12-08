@@ -1,6 +1,6 @@
 # ADR-0014 : Monitoring des métriques et de l'état de santé avec Traceway
 
-- Status: Accepted (mise en œuvre en cours)
+- Status: Accepted
 - Date: 2026-12-08
 - Deciders: Romain
 - Tags: `monitoring`, `observabilité`, `métriques`, `infra`
@@ -30,11 +30,12 @@ Nous instrumentons l'application et l'orchestrateur avec **OpenTelemetry**, et n
 
 ### Plateforme Traceway
 
-- **Une instance** pour les deux environnements, dans un service Coolify dédié. L'image est la version mono-conteneur `ghcr.io/tracewayapp/traceway:duckdb`, à version fixée : SQLite pour les comptes, DuckDB pour la télémétrie, un volume `/data`.
+- **Une instance** pour les deux environnements, dans un service Coolify dédié. L'image est la version mono-conteneur, à version fixée (`ghcr.io/tracewayapp/traceway:v2.1.16-duckdb`), avec un volume `/data`. Elle n'existe qu'en `amd64`, l'architecture du VPS (sur un Mac ARM, elle tourne en émulation).
 - **Ressources** : 1 Go de mémoire au plus pour le conteneur (`DUCKDB_MEMORY_LIMIT=512MB`), 0,5 CPU.
 - **Un projet Traceway par environnement** (`express-delivery-preprod`, `express-delivery-prod`), chacun avec son jeton d'ingestion, stocké comme secret dans Coolify. L'attribut OpenTelemetry `deployment.environment` est aussi renseigné.
 - **Accès** : interface en HTTPS derrière le proxy de Coolify, sur un sous-domaine dédié, avec un compte personnel. `JWT_SECRET` est généré et stocké dans Coolify, et ne change pas d'un déploiement à l'autre. L'inscription libre doit être fermée après la création du compte (à vérifier dans la documentation de Traceway).
 - **Envoi** : OTLP en **HTTP/protobuf** (`OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`). Traceway n'accepte pas le gRPC, qui est le protocole par défaut du SDK Python : sans ce réglage, les données sont perdues **sans erreur**.
+- **Rétention** : 30 jours par défaut (`SQLITE_RETENTION_DAYS`, purge toutes les heures), constatée au démarrage de la version 2.1.16. C'est la durée retenue par l'ADR-0016.
 - **Configuration standard** par variables d'environnement : `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`. Sans `OTEL_EXPORTER_OTLP_ENDPOINT` (développement, tests, CI), rien n'est exporté : l'application fonctionne sans Traceway.
 - **Code** : un module `src/infrastructure/telemetry.py` initialise OpenTelemetry au démarrage de l'API et de l'orchestrateur. Le domaine n'en dépend pas.
 
@@ -52,6 +53,7 @@ Nous instrumentons l'application et l'orchestrateur avec **OpenTelemetry**, et n
 
 ### Métriques
 
+- **Deux sorties pour les mêmes mesures** : envoi OTLP vers Traceway, et exposition au format Prometheus sur **`GET /metrics`**, que le contrat d'API (`openapi.yml`, séance 7) impose. Un seul jeu d'instruments OpenTelemetry alimente les deux (`PrometheusMetricReader`).
 - **Automatiques** : l'instrumentation FastAPI (`opentelemetry-instrumentation-fastapi`) mesure le débit, les erreurs et la latence (P50, P95, P99) par route, selon la méthode RED. Les routes `/health/*` et le flux SSE `/v1/events/predictions` (connexion longue) sont exclus, pour ne pas fausser les latences.
 - **Applicatives**, déclarées avec l'API `Meter` d'OpenTelemetry :
 
@@ -64,8 +66,9 @@ Nous instrumentons l'application et l'orchestrateur avec **OpenTelemetry**, et n
   | `erp_stream.orders` | compteur | — |
   | `sse.events.dropped` | compteur | — |
   | `model.reload.errors` | compteur | — |
+  | `model.served` | jauge | `model_version` |
 
-  Les métriques de l'entraînement et du modèle sont décrites dans l'ADR-0017.
+  `model.served` (jauge, attribut `model_version`) indique la version servie. Les métriques de l'entraînement et du modèle sont décrites dans l'ADR-0016 et l'ADR-0017.
 - **Ressources des conteneurs** (CPU, mémoire) : elles restent dans Coolify et ne sont pas dupliquées dans Traceway.
 
 ### Alertes
@@ -98,7 +101,7 @@ Envoyées par e-mail. Les seuils sont des premières valeurs, à ajuster après 
 - Aucun coût de licence ; un service de plus, au lieu de quatre.
 
 **Négatives**
-- **Projet jeune** : la version 2.0 a introduit des changements cassants. La documentation (rétention, droits des utilisateurs) est incomplète et la communauté est petite.
+- **Projet jeune** : la version 2.0 a introduit des changements cassants. La documentation (droits des utilisateurs, configuration) est incomplète et la communauté est petite.
 - Un service de plus à exploiter, sauvegarder et mettre à jour, et 1 Go de mémoire réservée en plus : le projet passe à environ 86 % du VPS (ADR-0011).
 - La supervision tourne **sur la machine qu'elle surveille** : si le VPS tombe, Traceway tombe avec lui, et aucune alerte ne part.
 - `/health/system` est publique : elle révèle quels composants sont en panne.

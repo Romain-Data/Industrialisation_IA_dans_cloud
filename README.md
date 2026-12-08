@@ -21,6 +21,7 @@ Documentation interactive de l'API : `/docs` sur chaque environnement.
 - [API](#api)
 - [Démarrage rapide](#démarrage-rapide)
 - [Entraînement du modèle](#entraînement-du-modèle)
+- [Supervision (Traceway)](#supervision-traceway)
 - [Configuration](#configuration)
 - [Tests et qualité](#tests-et-qualité)
 - [Déploiement](#déploiement)
@@ -72,6 +73,8 @@ Le contrat de l'API est [`openapi.yml`](openapi.yml) ; les tests vérifient que 
 |---|---|---|
 | `GET` | `/health` | Le service répond |
 | `GET` | `/health/ready` | Modèle chargé, base joignable, schéma à jour, file joignable, worker actif (503 sinon) |
+| `GET` | `/health/system` | Bilan de tous les composants, dont registre MLflow, orchestrateur et import ERP (toujours 200, `degraded` si l'un va mal) |
+| `GET` | `/metrics` | Métriques au format Prometheus |
 | `POST` | `/v1/orders` | Enregistrer une commande ; sa prédiction est calculée en arrière-plan (202) |
 | `GET` | `/v1/orders/{order_id}` | Relire une commande |
 | `PUT` | `/v1/orders/{order_id}/outcome` | Enregistrer le résultat réel d'une commande |
@@ -193,6 +196,29 @@ Sur le VPS, Prefect tourne **en prod seulement**, avec l'ERP simulé du cours (M
 ssh -N -L 4200:127.0.0.1:4200 <utilisateur>@<vps>   # puis http://localhost:4200
 ```
 
+## Supervision (Traceway)
+
+L'API et l'orchestrateur sont instrumentés avec **OpenTelemetry** ([`src/infrastructure/telemetry.py`](src/infrastructure/telemetry.py)) et envoient métriques, traces et logs à **Traceway**, auto-hébergé ([ADR-0014](IndusIAdansCloud/ADR/ADR-0014%20-%20Monitoring%20des%20m%C3%A9triques%20et%20de%20l%27%C3%A9tat%20de%20sant%C3%A9%20avec%20Traceway.md) à [ADR-0016](IndusIAdansCloud/ADR/ADR-0016%20-%20Monitoring%20des%20logs%20avec%20Traceway.md)) :
+
+- **métriques** : débit, erreurs et latence par route, prédictions par décision et par version, profondeur de la file `orders`, erreurs du worker, scores du dernier entraînement ; aussi lisibles sur `GET /metrics` ;
+- **traces** : une trace par commande, de `POST /v1/orders` (ou du flux ERP) jusqu'au worker, à travers RabbitMQ ; un span par tâche Prefect ;
+- **logs** : ceux de l'API, du worker et des tâches Prefect, reliés à leur trace. Les journaux d'accès (adresses IP) ne sont pas envoyés.
+
+Sans `OTEL_EXPORTER_OTLP_ENDPOINT`, rien n'est envoyé : l'application fonctionne sans Traceway.
+
+Essayer en local (l'image n'existe qu'en `amd64`, émulée sur un Mac ARM) :
+
+```bash
+docker run -d --name traceway --platform linux/amd64 -p 127.0.0.1:8085:80 \
+  -v traceway-data:/data -e JWT_SECRET="$(openssl rand -hex 32)" \
+  -e DUCKDB_MEMORY_LIMIT=512MB ghcr.io/tracewayapp/traceway:v2.1.16-duckdb
+# Créer un compte et un projet sur http://127.0.0.1:8085, puis :
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:8085/api/otel
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <jeton du projet>"
+uv run uvicorn src.serving.api:app
+```
+
 ## Configuration
 
 Toute la configuration passe par des variables d'environnement ([`src/config.py`](src/config.py)).
@@ -211,10 +237,16 @@ Toute la configuration passe par des variables d'environnement ([`src/config.py`
 | `ERP_PIPELINE_CRON` | `0 * * * *` | Planification du flow Prefect `erp-pipeline` |
 | `RETRAIN_MIN_NEW_ORDERS` | `500` | Nouvelles commandes étiquetées nécessaires pour réentraîner |
 | `MODEL_RELOAD_INTERVAL_SECONDS` | `60` | Vérification du champion par l'API (0 : désactivée) |
-| `PREFECT_API_URL` | — | Serveur Prefect utilisé par l'orchestrateur |
+| `PREFECT_API_URL` | — | Serveur Prefect utilisé par l'orchestrateur ; côté API, active la surveillance de l'orchestrateur et de l'import ERP dans `/health/system` |
 | `RABBITMQ_URL` | — (file en mémoire) | Broker RabbitMQ `amqp://utilisateur:mot-de-passe@hôte:5672/%2F`, fourni par l'environnement (ADR-0013) |
 | `RABBITMQ_ORDERS_QUEUE` / `RABBITMQ_PREDICTIONS_EXCHANGE` | `orders` / `predictions` | File des commandes et échange de diffusion des prédictions |
 | `ERP_STREAM_POLL_SECONDS` | `2` | Fréquence de lecture de l'ERP quand le flux du logisticien est actif |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | — (pas d'export) | Adresse OTLP de Traceway, par exemple `https://<traceway>/api/otel` (ADR-0014) |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | — | Toujours `http/protobuf` : Traceway n'accepte pas le gRPC |
+| `OTEL_EXPORTER_OTLP_HEADERS` | — | Jeton du projet Traceway, `Authorization=Bearer <jeton>` (secret, fourni par l'environnement) |
+| `OTEL_RESOURCE_ATTRIBUTES` | — | Par exemple `deployment.environment=prod` |
+| `LOG_LEVEL` | `INFO` | Niveau des logs applicatifs exportés |
+| `ERP_IMPORT_MAX_AGE_MINUTES` | `120` | Au-delà, `/health/system` signale un import ERP en retard (si `PREFECT_API_URL` est défini) |
 | `PORT` | `8000` | Port de l'API dans le conteneur |
 
 En PostgreSQL, les URL utilisent le driver psycopg 3 : `postgresql+psycopg://utilisateur@hôte:5432/base`. Le mot de passe peut être fourni par la variable standard `PGPASSWORD` plutôt que dans l'URL (c'est ce que font les fichiers docker-compose). Au démarrage, le conteneur crée les bases `mlflow` et `ducklake` si elles n'existent pas, puis applique les migrations.
