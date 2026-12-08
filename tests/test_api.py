@@ -21,6 +21,15 @@ def test_health(client):
     assert response.json()["status"] == "ok"
 
 
+@pytest.mark.parametrize("path", ["/health", "/health/ready", "/health/system"])
+def test_health_probes_answer_head(client, path):
+    """UptimeRobot interroge en HEAD par défaut : même statut que GET, sans corps."""
+    response = client.head(path)
+
+    assert response.status_code == client.get(path).status_code == 200
+    assert response.content == b""
+
+
 def test_readiness_when_everything_is_up(client):
     response = client.get("/health/ready")
 
