@@ -219,6 +219,15 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <jeton du projet>"
 uv run uvicorn src.serving.api:app
 ```
 
+Les **alertes et moniteurs** sont décrits en JSON dans [`monitoring/traceway/`](monitoring/traceway/) et appliqués par un script, idempotent : relancé, il met à jour au lieu de dupliquer. Il demande le CLI [`traceway-write`](https://github.com/tracewayapp/traceway), version 2.1.16 ou plus, déjà connecté (`traceway-write login`), ainsi que `jq` :
+
+```bash
+TRACEWAY_PROJECT_ID=<id du projet> TRACEWAY_ALERT_EMAIL=<destinataire> \
+API_BASE_URL=https://<adresse de l'API> monitoring/traceway/apply.sh
+```
+
+Sans `API_BASE_URL` (en local), seules les règles d'alerte sont créées : les moniteurs interrogeraient une API qui ne tourne pas en permanence. L'adresse du destinataire n'est jamais écrite dans le dépôt.
+
 ## Configuration
 
 Toute la configuration passe par des variables d'environnement ([`src/config.py`](src/config.py)).

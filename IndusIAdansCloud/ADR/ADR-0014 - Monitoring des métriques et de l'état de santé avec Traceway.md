@@ -81,8 +81,15 @@ Envoyées par e-mail. Les seuils sont des premières valeurs, à ajuster après 
 | Système dégradé | moniteur `/health/system` : `status` à `degraded` pendant 15 min |
 | Erreurs de l'API | taux de réponses 5xx > 5 % sur 5 min |
 | Lenteur | P95 de `POST /v1/orders` > 500 ms sur 10 min |
-| File engorgée | `orders.queue.depth` > 100 pendant 5 min |
+| File engorgée | `orders.queue.depth` > 100 pendant 5 min (minimum de la période : un pic isolé ne suffit pas) |
 | Worker en échec | `worker.errors` augmente de plus de 10 en 5 min |
+| Prédiction asynchrone lente | durée de la tâche `worker.handle_order` > 500 ms sur 10 min |
+| Pipeline ERP en échec | au moins une exécution de `erp-pipeline` en échec sur 2 h |
+| Plus aucune donnée | aucune métrique reçue pendant 30 min |
+
+`POST /v1/orders` ne fait que déposer la commande dans la file : la lenteur d'une prédiction se voit sur la tâche `worker.handle_order`. L'échec du pipeline ERP alerte dès le premier import raté, sans attendre que `/health/system` juge l'import trop ancien. Et si l'export vers Traceway s'arrête, aucune autre règle ne se déclenche : l'alerte « plus aucune donnée » couvre ce cas.
+
+Canal, règles et moniteurs sont décrits en JSON dans `monitoring/traceway/` et appliqués par un script idempotent, avec le CLI `traceway-write`. La configuration est versionnée avec le code et se recrée à l'identique sur une nouvelle instance. L'adresse du destinataire n'est pas dans le dépôt, qui est public : elle est passée au script par l'environnement.
 
 ### Justification
 

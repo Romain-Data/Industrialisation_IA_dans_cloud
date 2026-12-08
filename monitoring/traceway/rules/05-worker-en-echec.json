@@ -1,0 +1,1 @@
+{"name": "Worker en échec", "ruleType": "metric_threshold", "config": {"metricName": "worker.errors", "aggregation": "sum", "operator": "gt", "thresholdValue": 10, "lookbackMinutes": 5}, "severity": "critical", "cooldownMinutes": 15}

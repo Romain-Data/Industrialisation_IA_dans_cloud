@@ -1,0 +1,1 @@
+{"name": "Lenteur de POST /v1/orders", "ruleType": "endpoint_p95_threshold", "config": {"endpoint": "POST /v1/orders", "thresholdMs": 500, "lookbackMinutes": 10}, "severity": "warning", "cooldownMinutes": 30}
