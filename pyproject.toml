@@ -28,7 +28,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28.1",
+    "httpx2>=2.18.1",  # client de test de Starlette (httpx y est obsolète)
     "joblib>=1.6.0",
     "mlflow==3.16.1",
     "pylint>=4.1.4",
