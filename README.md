@@ -188,7 +188,15 @@ uv run prefect server start                                   # interface sur ht
 PREFECT_API_URL=http://127.0.0.1:4200/api uv run python -m src.orchestration.serve
 ```
 
-En Docker, l'orchestrateur est une image à part (`--target orchestrator`) : l'image de l'API ne contient pas Prefect.
+Le flow `model-monitoring` ([ADR-0017](IndusIAdansCloud/ADR/ADR-0017%20-%20Monitoring%20de%20la%20performance%20du%20mod%C3%A8le%20avec%20Evidently.md)) tourne chaque jour à 6 h (UTC) et surveille le modèle en service avec [Evidently](https://github.com/evidentlyai/evidently) :
+
+- **dérive des données** : les commandes prédites ces 7 derniers jours comparées aux données d'entraînement du champion (son snapshot DuckLake, ou les données synthétiques sur lesquelles il a été entraîné) ;
+- **dérive des prédictions** : probabilité prédite et part de commandes déclarées éligibles ;
+- **performance réelle** : précision, rappel et ROC AUC sur les commandes dont le résultat est connu, par version du modèle, à partir de 200 résultats.
+
+Chaque exécution est archivée dans MLflow (expérience `livraison-express-monitoring`) avec ses rapports HTML, et ses indicateurs partent vers Traceway pour les alertes. Une alerte prévient un humain : elle ne déclenche aucun réentraînement.
+
+En Docker, l'orchestrateur est une image à part (`--target orchestrator`) : l'image de l'API ne contient ni Prefect ni Evidently.
 
 Sur le VPS, Prefect tourne **en prod seulement**, avec l'ERP simulé du cours (MongoDB) comme source de l'import. La préprod s'entraîne par la tâche planifiée Coolify `train`. L'interface n'est pas exposée sur Internet ; on y accède par tunnel SSH :
 
@@ -245,6 +253,8 @@ Toute la configuration passe par des variables d'environnement ([`src/config.py`
 | `ERP_IMPORT_BATCH_SIZE` | `1000` | Taille des lots lus par l'ETL ERP |
 | `ERP_PIPELINE_CRON` | `0 * * * *` | Planification du flow Prefect `erp-pipeline` |
 | `RETRAIN_MIN_NEW_ORDERS` | `500` | Nouvelles commandes étiquetées nécessaires pour réentraîner |
+| `MODEL_MONITORING_CRON` | `0 6 * * *` | Planification du flow Prefect `model-monitoring` |
+| `MODEL_MONITORING_WINDOW_DAYS` | `7` | Période surveillée par le monitoring du modèle |
 | `MODEL_RELOAD_INTERVAL_SECONDS` | `60` | Vérification du champion par l'API (0 : désactivée) |
 | `PREFECT_API_URL` | — | Serveur Prefect utilisé par l'orchestrateur ; côté API, active la surveillance de l'orchestrateur et de l'import ERP dans `/health/system` |
 | `RABBITMQ_URL` | — (file en mémoire) | Broker RabbitMQ `amqp://utilisateur:mot-de-passe@hôte:5672/%2F`, fourni par l'environnement (ADR-0013) |

@@ -7,13 +7,13 @@ de l'image Docker, avec PREFECT_API_URL pointant vers le serveur Prefect.
 
 from prefect import serve
 
-from src.config import ERP_PIPELINE_CRON, LOG_LEVEL
+from src.config import ERP_PIPELINE_CRON, LOG_LEVEL, MODEL_MONITORING_CRON
 from src.infrastructure.telemetry import setup_telemetry
-from src.orchestration.flows import erp_pipeline
+from src.orchestration.flows import erp_pipeline, model_monitoring
 
 
 def main() -> None:
-    """Déploie le flow ERP (planifié et manuel) et exécute ses runs."""
+    """Déploie les flows (ERP, monitoring du modèle) et exécute leurs runs."""
     # Traces, logs et métriques des runs vers Traceway si OTEL_EXPORTER_OTLP_ENDPOINT est
     # défini (ADR-0014 à 0016) ; sinon rien n'est exporté.
     setup_telemetry("express-delivery-orchestrator", log_level=LOG_LEVEL)
@@ -27,6 +27,11 @@ def main() -> None:
             name="reentrainement-force",
             parameters={"force_retrain": True},
             description="À lancer à la main : import ERP puis réentraînement systématique.",
+        ),
+        model_monitoring.to_deployment(
+            name="quotidien",
+            cron=MODEL_MONITORING_CRON,
+            description="Dérive et performance réelle du modèle en service (ADR-0017).",
         ),
     )
 

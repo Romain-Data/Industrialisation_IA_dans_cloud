@@ -1,0 +1,1 @@
+{"name": "ROC AUC réel en baisse", "ruleType": "metric_threshold", "config": {"metricName": "ml.production.roc_auc_drop", "aggregation": "max", "operator": "gt", "thresholdValue": 0.05, "lookbackMinutes": 120}, "severity": "warning", "cooldownMinutes": 1440}
