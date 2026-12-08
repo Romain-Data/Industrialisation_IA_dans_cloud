@@ -3,7 +3,10 @@
 #
 # Prérequis : traceway-write connecté (traceway-write login), et jq.
 #   TRACEWAY_PROJECT_ID   projet Traceway cible (un par environnement)
-#   TRACEWAY_ALERT_EMAIL  destinataire des alertes (jamais commité : dépôt public)
+#   Au moins un canal (jamais commités : dépôt public) :
+#   TRACEWAY_ALERT_EMAIL  destinataire des alertes par e-mail (le serveur doit avoir un SMTP)
+#   TRACEWAY_TELEGRAM_BOT_TOKEN et TRACEWAY_TELEGRAM_CHAT_ID : alertes sur Telegram.
+#                         Une règle n'a qu'un canal : Telegram est préféré quand il est configuré.
 #   API_BASE_URL          optionnel : adresse publique de l'API, ex. https://api.example.com.
 #                         Sans elle, les moniteurs ne sont pas créés (inutiles en local).
 #
@@ -11,7 +14,13 @@
 set -eu
 cd "$(dirname "$0")"
 : "${TRACEWAY_PROJECT_ID:?définir TRACEWAY_PROJECT_ID}"
-: "${TRACEWAY_ALERT_EMAIL:?définir TRACEWAY_ALERT_EMAIL}"
+TRACEWAY_ALERT_EMAIL=${TRACEWAY_ALERT_EMAIL:-}
+TRACEWAY_TELEGRAM_BOT_TOKEN=${TRACEWAY_TELEGRAM_BOT_TOKEN:-}
+TRACEWAY_TELEGRAM_CHAT_ID=${TRACEWAY_TELEGRAM_CHAT_ID:-}
+if [ -z "$TRACEWAY_ALERT_EMAIL" ] && [ -z "$TRACEWAY_TELEGRAM_CHAT_ID" ]; then
+  echo "définir TRACEWAY_ALERT_EMAIL, ou TRACEWAY_TELEGRAM_BOT_TOKEN et TRACEWAY_TELEGRAM_CHAT_ID" >&2
+  exit 1
+fi
 API_BASE_URL=${API_BASE_URL:-}
 TW="traceway-write --project $TRACEWAY_PROJECT_ID"
 tmp=$(mktemp -d)
@@ -35,9 +44,20 @@ save() {
   fi
 }
 
-jq --arg to "$TRACEWAY_ALERT_EMAIL" '.config.recipients = [$to]' channel.json > "$tmp/channel.json"
-save channels channels "$tmp/channel.json"
-channel_id=$(id_of channels channels "$(jq -r .name channel.json)")
+# Canaux : les secrets passent par l'environnement et un fichier temporaire, jamais par la sortie.
+if [ -n "$TRACEWAY_ALERT_EMAIL" ]; then
+  jq --arg to "$TRACEWAY_ALERT_EMAIL" '.config.recipients = [$to]' channels/email.json > "$tmp/channel.json"
+  save channels channels "$tmp/channel.json"
+  channel_id=$(id_of channels channels "$(jq -r .name channels/email.json)")
+fi
+if [ -n "$TRACEWAY_TELEGRAM_CHAT_ID" ]; then
+  : "${TRACEWAY_TELEGRAM_BOT_TOKEN:?définir TRACEWAY_TELEGRAM_BOT_TOKEN}"
+  jq --arg chat "$TRACEWAY_TELEGRAM_CHAT_ID" \
+    '.config.botToken = env.TRACEWAY_TELEGRAM_BOT_TOKEN | .config.chatId = $chat' \
+    channels/telegram.json > "$tmp/channel.json"
+  save channels channels "$tmp/channel.json"
+  channel_id=$(id_of channels channels "$(jq -r .name channels/telegram.json)")
+fi
 
 for rule in rules/*.json; do
   jq --argjson c "$channel_id" '.channelId = $c' "$rule" > "$tmp/rule.json"

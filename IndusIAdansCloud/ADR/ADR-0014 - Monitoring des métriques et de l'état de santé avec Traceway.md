@@ -33,7 +33,7 @@ Nous instrumentons l'application et l'orchestrateur avec **OpenTelemetry**, et n
 - **Une instance** pour les deux environnements, dans un service Coolify dédié. L'image est la version mono-conteneur, à version fixée (`ghcr.io/tracewayapp/traceway:v2.1.16-duckdb`), avec un volume `/data`. Elle n'existe qu'en `amd64`, l'architecture du VPS (sur un Mac ARM, elle tourne en émulation).
 - **Ressources** : 1 Go de mémoire au plus pour le conteneur (`DUCKDB_MEMORY_LIMIT=512MB`), 0,5 CPU.
 - **Un projet Traceway par environnement** (`express-delivery-preprod`, `express-delivery-prod`), chacun avec son jeton d'ingestion, stocké comme secret dans Coolify. L'attribut OpenTelemetry `deployment.environment` est aussi renseigné.
-- **Accès** : interface en HTTPS derrière le proxy de Coolify, sur un sous-domaine dédié, avec un compte personnel. `JWT_SECRET` est généré et stocké dans Coolify, et ne change pas d'un déploiement à l'autre. L'inscription libre doit être fermée après la création du compte (à vérifier dans la documentation de Traceway).
+- **Accès** : interface en HTTPS derrière le proxy de Coolify, sur un sous-domaine dédié, avec un compte personnel. `JWT_SECRET` est généré et stocké dans Coolify, et ne change pas d'un déploiement à l'autre. L'inscription se ferme d'elle-même après la création du premier compte : hors mode cloud, Traceway n'accepte qu'une organisation (vérifié dans son code source). Le compte est donc créé juste après le premier déploiement.
 - **Envoi** : OTLP en **HTTP/protobuf** (`OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`). Traceway n'accepte pas le gRPC, qui est le protocole par défaut du SDK Python : sans ce réglage, les données sont perdues **sans erreur**.
 - **Rétention** : 30 jours par défaut (`SQLITE_RETENTION_DAYS`, purge toutes les heures), constatée au démarrage de la version 2.1.16. C'est la durée retenue par l'ADR-0016.
 - **Configuration standard** par variables d'environnement : `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`. Sans `OTEL_EXPORTER_OTLP_ENDPOINT` (développement, tests, CI), rien n'est exporté : l'application fonctionne sans Traceway.
@@ -73,7 +73,7 @@ Nous instrumentons l'application et l'orchestrateur avec **OpenTelemetry**, et n
 
 ### Alertes
 
-Envoyées par e-mail. Les seuils sont des premières valeurs, à ajuster après quelques semaines d'observation.
+Envoyées sur Telegram (un bot dédié), ou par e-mail si le serveur dispose d'un SMTP : une règle n'a qu'un canal, et Telegram ne demande pas de service d'envoi d'e-mails. Les seuils sont des premières valeurs, à ajuster après quelques semaines d'observation.
 
 | Alerte | Condition |
 |---|---|
