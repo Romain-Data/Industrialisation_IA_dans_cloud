@@ -80,3 +80,15 @@ def test_forced_retraining_ignores_the_threshold(prefect_server, erp):
 
     assert result["import"]["imported"] == 0
     assert result["training"] is not None
+
+
+def test_pipeline_sets_up_and_flushes_telemetry_in_its_own_process(prefect_server, erp, monkeypatch):
+    """`serve()` lance chaque run dans un nouveau processus : le flow initialise la
+    télémétrie lui-même et l'envoie avant de rendre la main."""
+    calls = []
+    monkeypatch.setattr(flows, "setup_telemetry", lambda name, **kwargs: calls.append(("setup", name)))
+    monkeypatch.setattr(flows, "flush_telemetry", lambda: calls.append(("flush", None)))
+
+    flows.erp_pipeline(min_new_orders=100)
+
+    assert calls == [("setup", "express-delivery-orchestrator"), ("flush", None)]

@@ -22,6 +22,7 @@ from src.config import (
     ERP_MONGO_COLLECTION,
     ERP_MONGO_DATABASE,
     ERP_MONGO_URI,
+    LOG_LEVEL,
     RETRAIN_MIN_NEW_ORDERS,
 )
 from src.etl.erp_import import import_erp_orders
@@ -30,7 +31,11 @@ from src.infrastructure.ducklake_store import DuckLakeSnapshotStore
 from src.infrastructure.import_journal import SqlAlchemyImportJournal
 from src.infrastructure.mongo_order_repository import MongoOrderRepository
 from src.infrastructure.order_store import SqlAlchemyOrderStore
-from src.infrastructure.telemetry import attach_log_handler
+from src.infrastructure.telemetry import (
+    attach_log_handler,
+    flush_telemetry,
+    setup_telemetry,
+)
 from src.training.pipeline import run_training
 from src.training.reporting import report_training, training_summary
 from src.training.retraining import orders_seen_by_last_training, should_retrain
@@ -106,14 +111,23 @@ def train_task() -> dict:
 @flow(name="erp-pipeline", log_prints=True)
 def erp_pipeline(min_new_orders: int = RETRAIN_MIN_NEW_ORDERS, force_retrain: bool = False) -> dict:
     """Import ERP, puis réentraînement si utile. L'API recharge seule un nouveau champion."""
+    # `serve()` exécute chaque run dans un nouveau processus : la télémétrie de serve.py n'y
+    # est pas, il faut l'initialiser ici (sans effet si elle l'est déjà), puis tout envoyer
+    # avant la fin du processus.
+    setup_telemetry("express-delivery-orchestrator", log_level=LOG_LEVEL)
     attach_log_handler()  # Prefect a pu reconfigurer `logging` depuis le démarrage
-    # CONSUMER : Traceway fait d'un span racine CONSUMER une tâche de fond (onglet Tasks) ;
-    # un span racine INTERNAL serait ignoré.
-    with tracer.start_as_current_span(
-        "erp-pipeline", kind=trace.SpanKind.CONSUMER, attributes={"force_retrain": force_retrain}
-    ):
-        imported = import_erp_task()
-        result = {"import": imported, "training": None}
-        if decide_retraining_task(min_new_orders, force_retrain):
-            result["training"] = train_task()
-    return result
+    try:
+        # CONSUMER : Traceway fait d'un span racine CONSUMER une tâche de fond (onglet
+        # Tasks) ; un span racine INTERNAL serait ignoré.
+        with tracer.start_as_current_span(
+            "erp-pipeline",
+            kind=trace.SpanKind.CONSUMER,
+            attributes={"force_retrain": force_retrain},
+        ):
+            imported = import_erp_task()
+            result = {"import": imported, "training": None}
+            if decide_retraining_task(min_new_orders, force_retrain):
+                result["training"] = train_task()
+        return result
+    finally:
+        flush_telemetry()
