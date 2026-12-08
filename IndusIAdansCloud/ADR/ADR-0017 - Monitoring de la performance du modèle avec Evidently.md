@@ -1,0 +1,107 @@
+# ADR-0017 : Monitoring de la performance du modèle avec Evidently
+
+- Status: Accepted (mise en œuvre en cours)
+- Date: 2026-12-08
+- Deciders: Romain
+- Tags: `monitoring`, `ml`, `drift`, `mlflow`
+
+## Context
+
+Les ADR-0014 à 0016 surveillent le **système** : l'API répond-elle, vite et sans erreur ? Mais une API en parfaite santé peut servir un modèle qui se trompe de plus en plus. Les commandes changent (saison, nouvelle zone, météo), et le modèle a été entraîné sur des commandes passées.
+
+Aujourd'hui, la qualité du modèle n'est mesurée **qu'hors ligne**, au moment de l'entraînement, sur un jeu d'évaluation tiré de l'historique (ADR-0010). L'ADR-0010 relevait cette limite : « les garde-fous jugent le candidat sur des commandes passées, pas sur son comportement réel en production ».
+
+Nous avons pourtant tout ce qu'il faut pour mesurer la performance **réelle** :
+- chaque prédiction est enregistrée avec sa probabilité, sa décision et la version du modèle (`predictions`) ;
+- la vraie réponse (`express_eligible`) arrive plus tard, avec l'import ERP horaire (`outcome_recorded_at`) ;
+- les données d'entraînement de chaque modèle sont figées dans un snapshot DuckLake, référencé dans son run MLflow.
+
+Trois questions se posent :
+1. **Dérive des données** : les commandes récentes ressemblent-elles encore à celles de l'entraînement ?
+2. **Dérive des prédictions** : la part de commandes déclarées éligibles change-t-elle ?
+3. **Performance réelle** : sur les commandes dont on connaît maintenant le résultat, le modèle a-t-il eu raison ?
+
+## Decision
+
+Nous mesurons la dérive et la performance réelle du modèle avec **Evidently** (bibliothèque Python open source, licence Apache 2.0), dans une **tâche Prefect**. Les rapports et les scores sont enregistrés dans **MLflow**, et les indicateurs clés sont envoyés à **Traceway** pour les alertes.
+
+### Flow `model-monitoring`
+
+Un nouveau flow Prefect (`src/orchestration/flows.py`), lancé **une fois par jour** (`MODEL_MONITORING_CRON`, par défaut `0 6 * * *`), et à la demande depuis l'interface Prefect. Sa tâche `monitor-model` :
+
+1. **Référence** : les données d'entraînement du champion, lues dans le snapshot DuckLake enregistré dans son run MLflow.
+2. **Période courante** : les commandes reçues et prédites ces **7 derniers jours** (`MODEL_MONITORING_WINDOW_DAYS`), jointes à leur prédiction et, quand elle est connue, à leur vraie réponse.
+3. **Rapport Evidently** :
+   - dérive des 12 variables du modèle (`FEATURE_COLUMNS`), avec les tests par défaut d'Evidently selon le type de variable ;
+   - dérive de la probabilité prédite et de la part de commandes éligibles ;
+   - qualité de classification (précision, rappel, ROC AUC, matrice de confusion) sur les commandes dont la réponse est connue, par version du modèle.
+4. **Enregistrement dans MLflow**, dans une expérience dédiée `livraison-express-monitoring` : un run par exécution, avec le rapport HTML en artefact, les indicateurs en métriques, et en tags la version du champion et la période analysée.
+5. **Envoi à Traceway** : les mêmes indicateurs sous forme de jauges OpenTelemetry, et un log structuré « monitoring du modèle » (ADR-0016).
+
+Si moins de `MIN_MONITORING_ROWS = 200` commandes ont une réponse connue sur la période, la qualité réelle n'est pas calculée (score trop bruité). La dérive des données est calculée dans tous les cas.
+
+### Métriques et alertes
+
+| Jauge (attribut `model_version`) | Source | Alerte |
+|---|---|---|
+| `ml.production.precision` | qualité réelle sur 7 jours | < 0,85, le seuil `MIN_PRECISION` de l'ADR-0010 |
+| `ml.production.roc_auc` | qualité réelle sur 7 jours | baisse de plus de 0,05 par rapport au score d'entraînement du champion |
+| `ml.drift.share` | part des variables en dérive | ≥ 0,5 (dérive du jeu de données au sens d'Evidently) |
+| `ml.positive_rate.shift` | écart de la part d'éligibles avec l'entraînement | > 0,05, le seuil `MAX_POSITIVE_RATE_SHIFT` de l'ADR-0010 |
+| `ml.training.roc_auc`, `ml.training.precision` | dernier entraînement (ADR-0016) | — (suivi seulement) |
+
+**Une alerte prévient un humain. Elle ne déclenche pas de réentraînement automatique.** Le réentraînement reste fondé sur le volume de nouvelles données (ADR-0009). En cas d'alerte, l'humain lit le rapport Evidently dans MLflow, puis décide : lancer `reentrainement-force`, faire un rollback (ADR-0010) ou attendre.
+
+### Exécution
+
+- Evidently est ajouté au groupe de dépendances `orchestration` : il est présent dans l'image de l'orchestrateur, pas dans celle de l'API.
+- Le flow tourne dans le processus `serve()` existant, sans service de plus.
+- La logique de calcul (préparation des jeux, seuils) est dans `src/training/monitoring.py`. Evidently n'y est appelé qu'à un seul endroit.
+
+### Justification
+
+- **Evidently** : il couvre la dérive des données, la dérive des prédictions et la qualité de classification dans une seule bibliothèque. Ses tests statistiques sont choisis selon le type de variable, et il produit un rapport HTML lisible par une personne du métier.
+- **Une tâche Prefect plutôt qu'un service** : on réutilise l'orchestrateur existant (planification, reprises, historique), sans mémoire réservée en plus sur le VPS.
+- **Les rapports dans MLflow** : ils restent à côté des modèles qu'ils jugent, sans limite de durée. On peut comparer le score d'entraînement et le score réel d'une même version.
+- **Les indicateurs dans Traceway** : les alertes ML arrivent au même endroit et par le même canal que les alertes système.
+- **Les mêmes seuils que l'ADR-0010** : la règle qui décide la promotion sert aussi à surveiller le modèle en service. Un modèle promu à 0,85 de précision doit tenir 0,85 en production.
+- **Une fenêtre de 7 jours, un calcul quotidien** : la réponse arrive avec l'import horaire, et une semaine lisse les variations de jour (week-end, heures). Calculer plus souvent ajouterait du bruit, pas d'information.
+- **Pas de réentraînement automatique sur dérive** : une dérive peut venir d'une erreur dans l'ERP plutôt que d'un vrai changement. Réentraîner sur des données fausses serait pire qu'attendre.
+
+## Consequences
+
+**Positives**
+- On mesure enfin la performance **en production**, sur les vraies commandes. Cela répond à la limite « hors ligne » des garde-fous de l'ADR-0010.
+- Une dérive est détectée avant de devenir une baisse de performance visible par les clients.
+- Chaque jour, un rapport HTML est archivé dans MLflow : c'est l'historique de la santé du modèle.
+
+**Négatives**
+- La qualité réelle arrive **en retard** : elle dépend de l'arrivée des vraies réponses. Une semaine de mauvaises prédictions peut passer avant l'alerte.
+- Sur des données simulées, la dérive dépend du simulateur : les alertes de démonstration seront peut-être à provoquer volontairement.
+- Une dépendance lourde de plus dans l'image de l'orchestrateur, et une API d'Evidently qui a beaucoup changé entre ses versions.
+- Les seuils de dérive sont génériques : ils sont à ajuster quand on aura vu de vraies variations.
+
+**Neutres**
+- Le mode shadow (ADR-0010) reste la seule façon de comparer un challenger sur des commandes réelles. Ce flow surveille seulement le champion en service.
+
+**Mesures d'atténuation**
+- Fixer la version d'Evidently et isoler son appel dans une seule fonction, pour faciliter les mises à jour.
+- Un test vérifie le flow sur des données synthétiques avec une dérive provoquée (par exemple, toutes les commandes en zone `rural` avec de la neige).
+- Revoir les seuils lors de la revue trimestrielle du modèle (ADR-0010).
+
+## Alternatives considered
+
+- **Evidently en service auto-hébergé** (interface et tableaux de bord) : plus visuel, mais un service et une base de plus sur le VPS, alors que MLflow et Traceway affichent déjà rapports et courbes ; écarté.
+- **NannyML** : il estime la performance **sans** la vraie réponse. C'est utile quand elle n'arrive jamais, mais nous la recevons avec l'import ERP ; écarté.
+- **whylogs / WhyLabs** : profils statistiques légers, mais la plateforme d'analyse est un SaaS ; écarté.
+- **Calculs maison (pandas, scipy) seulement envoyés à Traceway** : aucune dépendance, mais il faudrait réécrire les tests de dérive et les rapports ; écarté.
+- **Plateformes SaaS** (Arize, Fiddler) : complètes, mais payantes et les données sortent du VPS (ADR-0012) ; écartées.
+- **Réentraîner automatiquement en cas de dérive** : réactif, mais risqué si la dérive vient d'une erreur de données ; écarté au profit d'une alerte.
+
+## Links
+
+- Related ADRs : [[ADR-0014 - Monitoring des métriques et de l'état de santé avec Traceway]], [[ADR-0016 - Monitoring des logs avec Traceway]], [[ADR-0001 - Stockage des commandes]], [[ADR-0002 - Stockage des artefacts de modele]], [[ADR-0009 - Orchestration du réentraînement]], [[ADR-0010 - Garde-fous métier et contrôle humain de la promotion]]
+- External references :
+  - [Evidently : documentation](https://docs.evidentlyai.com/)
+  - [Evidently : dépôt GitHub](https://github.com/evidentlyai/evidently)
+  - [Google : Rules of Machine Learning (surveiller le modèle en production)](https://developers.google.com/machine-learning/guides/rules-of-ml)

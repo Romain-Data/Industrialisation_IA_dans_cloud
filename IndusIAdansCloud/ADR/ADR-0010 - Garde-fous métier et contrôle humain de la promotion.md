@@ -63,9 +63,10 @@ L'humain est **« sur la boucle »** plutôt que « dans la boucle » : **il fix
 - Les seuils fixes peuvent devenir inadaptés si l'activité change (nouvelle zone, saisonnalité forte).
 
 **Mesures d'atténuation**
-- Notifier l'équipe quand un challenger apparaît (tâche Prefect ou alerte sur le tag `promotion_decision`) : évolution prévue avec le déploiement de l'orchestrateur.
+- Notifier l'équipe quand un challenger apparaît : alerte Traceway sur le log « entraînement terminé » avec `promotion_decision = challenger` (ADR-0016).
 - Revoir les seuils à chaque revue trimestrielle du modèle, ou lors d'un changement d'activité.
-- Le mode shadow (ci-dessous) répond à la limite « hors ligne ».
+- Le flow `model-monitoring` (ADR-0017) mesure chaque jour la précision **réelle** du champion sur les commandes dont le résultat est connu, avec les mêmes seuils (`MIN_PRECISION`, `MAX_POSITIVE_RATE_SHIFT`) : il répond en partie à la limite « hors ligne » pour le modèle en service.
+- Le mode shadow (ci-dessous) y répond pour le challenger, avant sa promotion.
 
 ## Alternatives considered
 
@@ -107,7 +108,7 @@ Une étape intermédiaire possible est le **déploiement canari** : le challenge
 
 ## Links
 
-- Related ADRs : [[ADR-0002 - Stockage des artefacts de modele]], [[ADR-0009 - Orchestration du réentraînement]], [[ADR-0003 - Choix de la plateforme de déploiement]]
+- Related ADRs : [[ADR-0002 - Stockage des artefacts de modele]], [[ADR-0009 - Orchestration du réentraînement]], [[ADR-0003 - Choix de la plateforme de déploiement]], [[ADR-0016 - Monitoring des logs avec Traceway]], [[ADR-0017 - Monitoring de la performance du modèle avec Evidently]]
 - Code : `src/domain/evaluation.py`, `src/training/registry.py`, `src/training/promote.py`
 - Tests : `tests/test_evaluation.py`, `tests/test_pipeline.py`
 - External references :
