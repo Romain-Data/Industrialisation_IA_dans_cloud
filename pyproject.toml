@@ -16,7 +16,7 @@ dependencies = [
     "pymongo>=4.20.0",
     "scikit-learn>=1.9.1",
     "skops>=0.16.0",
-    "sqlalchemy>=2.1.3",
+    "sqlalchemy[asyncio]>=2.1.3",  # greenlet : requis par l'instrumentation OpenTelemetry de SQLAlchemy
     "uvicorn>=0.54.0",
 ]
 
