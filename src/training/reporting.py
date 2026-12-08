@@ -7,12 +7,16 @@ structuré « entraînement terminé » et des jauges, pour les tableaux de bord
 """
 
 import logging
+from datetime import datetime
 from typing import Any
 
+import mlflow
 from mlflow import MlflowClient
 from opentelemetry import metrics
 
-from src.config import REGISTERED_MODEL_NAME
+from src.config import MLFLOW_MONITORING_EXPERIMENT, REGISTERED_MODEL_NAME
+from src.training.monitoring import MonitoringResult, roc_auc_drop
+from src.training.registry import configure_mlflow
 
 logger = logging.getLogger(__name__)
 _meter = metrics.get_meter("express-delivery.training")
@@ -55,3 +59,95 @@ def report_training(summary: dict[str, Any]) -> None:
         summary.get("promotion_decision"),
         extra=extra,
     )
+
+
+# --- Monitoring du modèle en production (ADR-0017) -----------------------------------------
+
+_production = {
+    name: _meter.create_gauge(
+        f"ml.production.{name}", description=f"{name} réel sur la fenêtre de monitoring"
+    )
+    for name in ("precision", "recall", "roc_auc", "roc_auc_drop")
+}
+_drift_share = _meter.create_gauge(
+    "ml.drift.share", description="Part des variables du modèle en dérive"
+)
+_positive_rate_shift = _meter.create_gauge(
+    "ml.positive_rate.shift", description="Écart absolu de la part d'éligibles avec l'entraînement"
+)
+
+
+def report_monitoring(
+    result: MonitoringResult,
+    champion_version: str,
+    training_roc_auc: dict[str, float],
+    alerts: list[str],
+) -> None:
+    """Envoie les indicateurs du monitoring à Traceway : jauges et log structuré."""
+    champion = {"model_version": champion_version}
+    _drift_share.set(result.drift_share, champion)
+    _positive_rate_shift.set(abs(result.positive_rate_shift), champion)
+    for version, scores in result.quality.items():
+        attributes = {"model_version": version}
+        for name in ("precision", "recall", "roc_auc"):
+            if scores.get(name) is not None:
+                _production[name].set(scores[name], attributes)
+        drop = roc_auc_drop(scores, training_roc_auc.get(version))
+        if drop is not None:
+            _production["roc_auc_drop"].set(drop, attributes)
+
+    extra = {
+        "model_version": champion_version,
+        "drift_share": result.drift_share,
+        "drifted_columns": ", ".join(result.drifted_columns),
+        "positive_rate_shift": result.positive_rate_shift,
+        "current_rows": result.current_rows,
+        "labeled_rows": result.labeled_rows,
+        "alerts": " ; ".join(alerts),
+    }
+    level = logging.WARNING if alerts else logging.INFO
+    logger.log(
+        level,
+        "Monitoring du modèle : version %s, %d commandes dont %d avec résultat, %s.",
+        champion_version,
+        result.current_rows,
+        result.labeled_rows,
+        "alertes : " + " ; ".join(alerts) if alerts else "aucune alerte",
+        extra=extra,
+    )
+
+
+def log_monitoring_run(
+    result: MonitoringResult,
+    champion_version: str,
+    window: tuple[datetime, datetime],
+    alerts: list[str],
+) -> str:
+    """Archive l'exécution dans MLflow (expérience dédiée) : indicateurs, rapports, alertes.
+
+    Retourne l'identifiant du run.
+    """
+    configure_mlflow(MLFLOW_MONITORING_EXPERIMENT)
+    with mlflow.start_run(run_name=f"monitoring-v{champion_version}") as run:
+        mlflow.set_tags({
+            "champion_version": champion_version,
+            "window_start": window[0].isoformat(),
+            "window_end": window[1].isoformat(),
+            "alerts": " ; ".join(alerts) or "aucune",
+            "drifted_columns": ", ".join(result.drifted_columns) or "aucune",
+        })
+        mlflow.log_metrics({
+            "current_rows": result.current_rows,
+            "labeled_rows": result.labeled_rows,
+            "reference_rows": result.reference_rows,
+            "drift_share": result.drift_share,
+            "prediction_drift": float(result.prediction_drift),
+            "positive_rate_reference": result.positive_rate_reference,
+            "positive_rate_current": result.positive_rate_current,
+            "positive_rate_shift": result.positive_rate_shift,
+        })
+        for version, scores in result.quality.items():
+            mlflow.log_metrics({f"{name}_v{version}": value for name, value in scores.items()})
+        for name, html in result.reports.items():
+            mlflow.log_text(html, f"evidently/{name}.html")
+        return run.info.run_id

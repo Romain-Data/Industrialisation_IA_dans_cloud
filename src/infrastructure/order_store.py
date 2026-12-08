@@ -223,6 +223,28 @@ class SqlAlchemyOrderStore(OrderStore):
         with Session(self._engine) as session:
             return [_prediction_dict(record) for record in session.scalars(query)]
 
+    def predicted_orders_since(self, since: datetime) -> pd.DataFrame:
+        columns = [
+            OrderRecord.order_id,
+            *(getattr(OrderRecord, column) for column in FEATURE_COLUMNS),
+            OrderRecord.express_eligible.label(TARGET_COLUMN),
+            PredictionRecord.probability,
+            PredictionRecord.model_version,
+            PredictionRecord.predicted_at,
+        ]
+        query = (
+            select(*columns)
+            .join(PredictionRecord, PredictionRecord.order_id == OrderRecord.order_id)
+            .where(PredictionRecord.predicted_at >= since)
+            .order_by(PredictionRecord.predicted_at)
+        )
+
+        with self._engine.connect() as connection:
+            orders = pd.read_sql(query, connection)
+
+        orders["predicted_at"] = pd.to_datetime(orders["predicted_at"], utc=True)
+        return orders
+
     def schema_is_current(self) -> bool:
         try:
             return current_revision(self._engine) == head_revision()

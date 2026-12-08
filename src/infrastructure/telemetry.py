@@ -28,7 +28,7 @@ from opentelemetry.exporter.prometheus import PrometheusMetricReader
 from opentelemetry.instrumentation.logging.handler import LoggingHandler
 from opentelemetry.instrumentation.pymongo import PymongoInstrumentor
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
-from opentelemetry.logs import set_logger_provider
+from opentelemetry.logs import get_logger_provider, set_logger_provider
 from opentelemetry.sdk.logs import LoggerProvider
 from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.metrics import (
@@ -162,6 +162,18 @@ def setup_telemetry(
 
         _Registry.state = TelemetryState(otlp=otlp, prometheus=prometheus)
         return _Registry.state
+
+
+def flush_telemetry(timeout_millis: int = 10_000) -> None:
+    """Envoie tout de suite les traces, logs et métriques en attente.
+
+    À appeler à la fin d'un processus de courte durée : un run Prefect s'exécute dans un
+    processus à part, qui peut se terminer avant l'export périodique.
+    """
+    for provider in (trace.get_tracer_provider(), get_logger_provider(), metrics.get_meter_provider()):
+        force_flush = getattr(provider, "force_flush", None)
+        if callable(force_flush):
+            force_flush(timeout_millis)
 
 
 def _resource_attributes(service_name: str) -> dict[str, str]:

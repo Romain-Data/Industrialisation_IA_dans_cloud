@@ -1,6 +1,7 @@
 """Contrat de stockage de nos propres commandes et prédictions (ADR-0001)."""
 
 from abc import ABC, abstractmethod
+from datetime import datetime
 from typing import Any
 
 import pandas as pd
@@ -70,3 +71,11 @@ class OrderStore(ABC):
     @abstractmethod
     def recent_predictions(self, limit: int) -> list[dict[str, Any]]:
         """Retourne les `limit` dernières prédictions, de la plus récente à la plus ancienne."""
+
+    @abstractmethod
+    def predicted_orders_since(self, since: datetime) -> pd.DataFrame:
+        """Commandes prédites depuis `since`, pour le monitoring du modèle (ADR-0017).
+
+        Colonnes : order_id, les FEATURE_COLUMNS, la cible (vide tant que le résultat n'est
+        pas connu), `probability`, `model_version` et `predicted_at`.
+        """

@@ -1,10 +1,16 @@
 """Orchestration Prefect : décision de réentraînement et flow ERP complet (ADR-0009)."""
 
+from datetime import UTC, datetime
+
 import pytest
+from mlflow import MlflowClient
 from prefect.testing.utilities import prefect_test_harness
 
+from src.domain.features import FEATURE_COLUMNS
 from src.infrastructure.dev.in_memory_order_repository import InMemoryOrderRepository
+from src.infrastructure.order_store import SqlAlchemyOrderStore
 from src.orchestration import flows
+from src.training.registry import load_champion, promote_version
 from src.training.retraining import should_retrain
 from tests.erp_simulator import erp_orders
 from tests.test_erp_import import to_labeled_entity
@@ -80,3 +86,50 @@ def test_forced_retraining_ignores_the_threshold(prefect_server, erp):
 
     assert result["import"]["imported"] == 0
     assert result["training"] is not None
+
+
+def test_pipeline_sets_up_and_flushes_telemetry_in_its_own_process(prefect_server, erp, monkeypatch):
+    """`serve()` lance chaque run dans un nouveau processus : le flow initialise la
+    télémétrie lui-même et l'envoie avant de rendre la main."""
+    calls = []
+    monkeypatch.setattr(flows, "setup_telemetry", lambda name, **kwargs: calls.append(("setup", name)))
+    monkeypatch.setattr(flows, "flush_telemetry", lambda: calls.append(("flush", None)))
+
+    flows.erp_pipeline(min_new_orders=100)
+
+    assert calls == [("setup", "express-delivery-orchestrator"), ("flush", None)]
+
+
+# --- Monitoring du modèle (ADR-0017) --------------------------------------------------------
+
+
+def test_model_monitoring_without_champion_does_nothing(prefect_server, erp):
+    assert flows.model_monitoring()["status"] == "no_champion"
+
+
+def test_model_monitoring_archives_its_report_in_mlflow(prefect_server, erp, database_url):
+    """Modèle entraîné par le pipeline et promu, puis ses prédictions sur les commandes."""
+    flows.erp_pipeline(min_new_orders=100)
+    promote_version()  # sur 300 commandes, le garde-fou de précision en fait un challenger
+    champion = load_champion()
+    store = SqlAlchemyOrderStore(database_url)
+    orders = store.export_labeled_orders()
+    probabilities = champion.model.predict_proba(orders[FEATURE_COLUMNS])[:, 1]
+    for order_id, probability in zip(orders["order_id"], probabilities, strict=True):
+        store.save_prediction({
+            "order_id": order_id, "express_eligible": bool(probability >= 0.5),
+            "decision": "eligible" if probability >= 0.5 else "not_eligible",
+            "probability": float(probability), "model_version": champion.version,
+            "predicted_at": datetime.now(UTC),
+        })
+
+    result = flows.model_monitoring()
+
+    assert result["champion_version"] == champion.version
+    assert result["current_rows"] == result["labeled_rows"] == 300
+    assert champion.version in result["quality"]
+    run = MlflowClient().get_run(result["mlflow_run_id"])
+    assert run.data.tags["champion_version"] == champion.version
+    assert "drift_share" in run.data.metrics
+    artifacts = {artifact.path for artifact in MlflowClient().list_artifacts(run.info.run_id, "evidently")}
+    assert {"evidently/drift.html", f"evidently/quality-{champion.version}.html"} <= artifacts
