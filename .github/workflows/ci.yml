@@ -156,7 +156,7 @@ jobs:
           docker rm -f smoke
 
       - name: Tester l'image de l'orchestrateur
-        run: docker run --rm --entrypoint python local/orchestrator:ci -c "import prefect, src.orchestration.flows; print('prefect', prefect.__version__)"
+        run: docker run --rm --entrypoint python local/orchestrator:ci -c "import prefect, evidently, src.orchestration.flows; print('prefect', prefect.__version__, 'evidently', evidently.__version__)"
 
       # 3. Sécurité : échec sur toute vulnérabilité critique corrigeable, dans les deux images.
       - name: Scanner l'image de l'API (Trivy)

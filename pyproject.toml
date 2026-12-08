@@ -16,7 +16,7 @@ dependencies = [
     "opentelemetry-instrumentation-pymongo>=0.67b1",
     "opentelemetry-instrumentation-sqlalchemy>=0.67b1",
     "opentelemetry-sdk>=1.46.1",
-    "pandas>=3.0.6",
+    "pandas>=3.0.6,<3.1",
     "pika>=1.3",
     "psycopg[binary]>=3.3.9",
     "pymongo>=4.20.0",
@@ -38,6 +38,7 @@ dev = [
     "seaborn>=0.13.2",
 ]
 orchestration = [
+    "evidently==0.7.23",  # monitoring du modèle (ADR-0017) : version fixée, API instable
     "prefect==3.9.3",
 ]
 

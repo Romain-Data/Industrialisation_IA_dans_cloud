@@ -31,12 +31,17 @@ ERP_IMPORT_BATCH_SIZE = int(os.getenv("ERP_IMPORT_BATCH_SIZE", "1000"))
 # qu'assez de nouvelles commandes étiquetées sont arrivées.
 ERP_PIPELINE_CRON = os.getenv("ERP_PIPELINE_CRON", "0 * * * *")
 RETRAIN_MIN_NEW_ORDERS = int(os.getenv("RETRAIN_MIN_NEW_ORDERS", "500"))
+# Monitoring du modèle (ADR-0017) : chaque jour, dérive et performance réelle sur les
+# commandes prédites ces derniers jours.
+MODEL_MONITORING_CRON = os.getenv("MODEL_MONITORING_CRON", "0 6 * * *")
+MODEL_MONITORING_WINDOW_DAYS = int(os.getenv("MODEL_MONITORING_WINDOW_DAYS", "7"))
 
 # Registre de modèles MLflow : SQLite en dev, PostgreSQL en prod (ADR-0002).
 MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db")
 # Racine des artefacts : dossier local par défaut, URI s3:// possible plus tard.
 MLFLOW_ARTIFACT_ROOT = os.getenv("MLFLOW_ARTIFACT_ROOT")
 MLFLOW_EXPERIMENT = "livraison-express"
+MLFLOW_MONITORING_EXPERIMENT = "livraison-express-monitoring"
 REGISTERED_MODEL_NAME = "express-delivery"
 CHAMPION_ALIAS = "champion"
 # Candidat meilleur en ROC AUC mais qui viole un garde-fou métier : un humain tranche (ADR-0010).

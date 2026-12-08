@@ -1,6 +1,7 @@
 """Registre MLflow : configuration de l'expérience et promotion du champion (ADR-0002)."""
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -27,15 +28,15 @@ from src.domain.features import DATA_SCHEMA_VERSION
 PromotionDecision = Literal["champion", "challenger", "rejected"]
 
 
-def configure_mlflow() -> None:
+def configure_mlflow(experiment: str = MLFLOW_EXPERIMENT) -> None:
     """Pointe MLflow sur le registre et crée l'expérience avec sa racine d'artefacts."""
     mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
 
-    if mlflow.get_experiment_by_name(MLFLOW_EXPERIMENT) is None:
+    if mlflow.get_experiment_by_name(experiment) is None:
         artifact_root = MLFLOW_ARTIFACT_ROOT or Path("mlartifacts").resolve().as_uri()
-        mlflow.create_experiment(MLFLOW_EXPERIMENT, artifact_location=artifact_root)
+        mlflow.create_experiment(experiment, artifact_location=artifact_root)
 
-    mlflow.set_experiment(MLFLOW_EXPERIMENT)
+    mlflow.set_experiment(experiment)
 
 
 def promote_if_better(run_id: str, holdout: pd.DataFrame) -> PromotionDecision:
@@ -110,6 +111,51 @@ def promote_version(version: int | str | None = None) -> int:
         client.delete_registered_model_alias(REGISTERED_MODEL_NAME, CHALLENGER_ALIAS)
     client.set_tag(model_version.run_id, "promotion_decision", "champion (décision humaine)")
     return int(model_version.version)
+
+
+@dataclass(frozen=True)
+class Champion:
+    """Modèle en service et ce qu'il faut pour le surveiller (ADR-0017)."""
+
+    version: str
+    model: Classifier
+    # Provenance de ses données d'entraînement : "ducklake" (avec le numéro du snapshot)
+    # ou "synthetic" (générateur déterministe).
+    data_source: str | None
+    ducklake_snapshot: int | None
+    data_schema: str | None
+
+
+def load_champion() -> Champion | None:
+    """Le champion actuel, ou None s'il n'y en a pas encore."""
+    client = MlflowClient()
+    champion = _version_by_alias(client, CHAMPION_ALIAS)
+    if champion is None:
+        return None
+    params = client.get_run(champion.run_id).data.params
+    snapshot = params.get("ducklake_snapshot")
+    return Champion(
+        version=str(champion.version),
+        model=_load_version(champion.version),
+        data_source=params.get("data_source"),
+        ducklake_snapshot=int(snapshot) if snapshot is not None else None,
+        data_schema=params.get("data_schema"),
+    )
+
+
+def training_scores(versions: Iterable[str], metric: str = PROMOTION_METRIC) -> dict[str, float]:
+    """Score d'entraînement de chaque version (pour le comparer à son score en production)."""
+    client = MlflowClient()
+    scores = {}
+    for version in versions:
+        try:
+            run_id = client.get_model_version(REGISTERED_MODEL_NAME, str(version)).run_id
+        except mlflow.MlflowException:
+            continue  # version inconnue du registre (ex. modèle de démonstration)
+        value = client.get_run(run_id).data.metrics.get(metric)
+        if value is not None:
+            scores[str(version)] = value
+    return scores
 
 
 def _load_version(version: int | str) -> Classifier:
