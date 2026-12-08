@@ -284,6 +284,10 @@ Les choix structurants sont documentés sous forme d'ADR dans [`IndusIAdansCloud
 | *(hors barème)* | [ADR-0010](IndusIAdansCloud/ADR/ADR-0010%20-%20Garde-fous%20m%C3%A9tier%20et%20contr%C3%B4le%20humain%20de%20la%20promotion.md) | garde-fous métier, alias `challenger`, décision humaine, mode shadow (non retenu) |
 | Estimation budgétaire | [ADR-0011](IndusIAdansCloud/ADR/ADR-0011%20-%20Estimation%20budg%C3%A9taire.md) | quote-part du VPS NetCup, comparaison cloud managé, coût humain |
 | Prise en compte des normes (RGPD) | [ADR-0012](IndusIAdansCloud/ADR/ADR-0012%20-%20Conformit%C3%A9%20RGPD.md) | données pseudonymisées, rôles, minimisation, conservation, hébergement UE |
+| ADR-0008 : Solution de monitoring (métrique) ; monitoring de l'état de santé du système entier | [ADR-0014](IndusIAdansCloud/ADR/ADR-0014%20-%20Monitoring%20des%20m%C3%A9triques%20et%20de%20l%27%C3%A9tat%20de%20sant%C3%A9%20avec%20Traceway.md) | Traceway (OpenTelemetry), `/health/system`, métriques RED et applicatives, alertes |
+| ADR-0009 : Solution de monitoring (trace) | [ADR-0015](IndusIAdansCloud/ADR/ADR-0015%20-%20Monitoring%20des%20traces%20avec%20Traceway.md) | traces OpenTelemetry de l'API au worker à travers RabbitMQ, tâches Prefect |
+| ADR-0010 : Solution de monitoring (logs) | [ADR-0016](IndusIAdansCloud/ADR/ADR-0016%20-%20Monitoring%20des%20logs%20avec%20Traceway.md) | logs de l'API et de Prefect vers Traceway, MLflow référence des scores, conservation 30 jours |
+| ADR-0011 : Solution de monitoring (performance du machine learning) | [ADR-0017](IndusIAdansCloud/ADR/ADR-0017%20-%20Monitoring%20de%20la%20performance%20du%20mod%C3%A8le%20avec%20Evidently.md) | Evidently dans un flow Prefect quotidien : dérive, précision réelle, rapports dans MLflow |
 
 ## Contribuer
 

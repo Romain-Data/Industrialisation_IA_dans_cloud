@@ -66,7 +66,7 @@ Nous retenons un **cloud IaaS auto-administré**, c'est-à-dire un VPS loué dan
 **Mesures d'atténuation**
 - Limites de mémoire et de CPU sur chaque service (ADR-0003, ADR-0011).
 - Sauvegardes planifiées des bases et des volumes (ADR-0003). Une copie hors du VPS est à prévoir pour survivre à une panne de la machine.
-- Health checks et rollback par tag d'image (ADR-0004). Supervision prévue avec Prometheus et Grafana.
+- Health checks et rollback par tag d'image (ADR-0004). Supervision avec Traceway (OpenTelemetry) et Evidently, auto-hébergés sur le VPS (ADR-0014 à ADR-0017) ; Prometheus et Grafana, d'abord envisagés, ont été écartés pour la mémoire.
 
 ## Alternatives considered
 
@@ -79,5 +79,5 @@ Nous retenons un **cloud IaaS auto-administré**, c'est-à-dire un VPS loué dan
 
 ## Links
 
-- Related ADRs : [[ADR-0002 - Stockage des artefacts de modele]], [[ADR-0003 - Choix de la plateforme de déploiement]], [[ADR-0004 - Stratégie de déploiement]], [[ADR-0009 - Orchestration du réentraînement]], [[ADR-0011 - Estimation budgétaire]], [[ADR-0012 - Conformité RGPD]]
+- Related ADRs : [[ADR-0002 - Stockage des artefacts de modele]], [[ADR-0003 - Choix de la plateforme de déploiement]], [[ADR-0004 - Stratégie de déploiement]], [[ADR-0009 - Orchestration du réentraînement]], [[ADR-0011 - Estimation budgétaire]], [[ADR-0012 - Conformité RGPD]], [[ADR-0014 - Monitoring des métriques et de l'état de santé avec Traceway]]
 - Schéma : [architecture des composants](../schemas/architecture.svg)

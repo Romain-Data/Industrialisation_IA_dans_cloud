@@ -9,12 +9,12 @@
 
 Le barème demande de prendre en compte les normes, en premier lieu le RGPD. Dans le cadre du cours, les données sont **simulées** (simulateur d'ERP). Cette décision raisonne comme si elles étaient réelles.
 
-**Données traitées par l'application.** Une commande contient : identifiant métier (`order_id`), heure, jour, week-end, distance, montant, poids, disponibilité du stock, temps de préparation, capacité du transporteur, météo, zone de livraison (trois zones larges), type de client (`individual` / `business`), date de création. S'y ajoutent le résultat réel (`express_eligible`) et la prédiction (probabilité, décision, version du modèle). Ces données sont stockées dans PostgreSQL, dans les snapshots DuckLake utilisés pour l'entraînement, et dans les métriques MLflow.
+**Données traitées par l'application.** Une commande contient : identifiant métier (`order_id`), heure, jour, week-end, distance, montant, poids, disponibilité du stock, temps de préparation, capacité du transporteur, météo, zone de livraison (trois zones larges), type de client (`individual` / `business`), date de création. S'y ajoutent le résultat réel (`express_eligible`) et la prédiction (probabilité, décision, version du modèle). Ces données sont stockées dans PostgreSQL, dans les snapshots DuckLake utilisés pour l'entraînement, et dans les métriques MLflow. Les rapports de dérive Evidently, archivés dans MLflow, n'en contiennent que des statistiques agrégées (ADR-0017).
 
 **Aucune donnée directement identifiante** : ni nom, ni adresse, ni e-mail, ni téléphone. Le contrat d'API refuse tout champ inconnu (`extra="forbid"`). Mais `order_id` permet, **chez le client**, de retrouver la commande dans l'ERP, donc la personne qui l'a passée lorsque `customer_type = individual`. Ce sont des **données pseudonymisées**, qui restent des données personnelles au sens du RGPD (considérant 26).
 
 **Autres données personnelles** :
-- adresses IP des appelants dans les journaux du proxy de Coolify et d'uvicorn ;
+- adresses IP des appelants dans les journaux du proxy de Coolify et d'uvicorn. Les journaux d'accès d'uvicorn ne sont pas envoyés à la supervision (ADR-0016) ;
 - comptes GitHub des contributeurs.
 
 **Hébergement et transferts.**
@@ -34,11 +34,12 @@ Nous traitons les commandes comme des **données personnelles pseudonymisées**,
 - **Finalités** : prédire l'éligibilité d'une commande à la livraison express, et entraîner et évaluer le modèle qui la prédit. Aucune autre utilisation : ni profilage marketing, ni revente.
 - **Base légale** : **intérêt légitime** du responsable de traitement, qui veut optimiser ses livraisons. Le traitement porte sur des données peu sensibles et non directement identifiantes, ce qui joue en faveur de cet équilibre.
 - **Minimisation** : le contrat d'API (`openapi.yml`, schémas Pydantic avec `extra="forbid"`) **refuse tout champ** en dehors des variables utiles au modèle. L'ETL ne lit que ces colonnes dans l'ERP (ADR-0007). Ajouter une variable personnelle (adresse, nom) demande une modification du contrat, donc une PR relue, et une mise à jour de cet ADR.
-- **Localisation** : les données de production (PostgreSQL, volumes MLflow et DuckLake) restent sur le VPS, **dans l'UE**. Aucune donnée de production n'est envoyée sur GitHub : ni dans le dépôt, ni dans les images, ni dans les journaux de CI.
+- **Localisation** : les données de production (PostgreSQL, volumes MLflow et DuckLake) et la télémétrie de supervision (Traceway, auto-hébergé) restent sur le VPS, **dans l'UE**. Aucune donnée de production n'est envoyée sur GitHub : ni dans le dépôt, ni dans les images, ni dans les journaux de CI.
 - **Durées de conservation** (à appliquer par une purge automatique, voir plus bas) :
   - commandes et prédictions : **3 ans** après la création, le temps de constituer un historique d'entraînement. Au-delà, suppression ou agrégation anonyme ;
   - snapshots DuckLake : on garde ceux **référencés par un modèle encore enregistré** dans MLflow (reproductibilité, ADR-0001). Les autres sont expirés après 1 an ;
-  - journaux contenant des IP : **6 mois** au plus, et seulement pour la sécurité.
+  - journaux contenant des IP : **6 mois** au plus, et seulement pour la sécurité ;
+  - télémétrie de supervision dans Traceway (métriques, traces, logs) : **30 jours**. Elle ne contient que des identifiants (`order_id`, version du modèle), ni variable de commande ni adresse IP (ADR-0014 à ADR-0016).
 - **Droits des personnes** (accès, rectification, effacement, opposition) : les demandes arrivent chez le responsable de traitement. Il fournit l'`order_id` concerné, et le sous-traitant supprime ou extrait les lignes dans PostgreSQL. Les snapshots déjà figés sont **immuables** : une ligne effacée en sort au plus tard à l'expiration du snapshot, et elle n'entre plus dans les entraînements suivants.
 - **Sécurité (article 32)** : mesures de l'ADR-0005 :
   - secrets dans Coolify et dans les secrets GitHub ;
@@ -92,7 +93,7 @@ Nous traitons les commandes comme des **données personnelles pseudonymisées**,
 
 ## Links
 
-- Related ADRs : [[ADR-0001 - Stockage des commandes]], [[ADR-0005 - Sécurisation des entrées, sorties et accès à la donnée]], [[ADR-0007 - PostgreSQL, MongoDB ou autre]], [[ADR-0010 - Garde-fous métier et contrôle humain de la promotion]], [[ADR-0011 - Estimation budgétaire]]
+- Related ADRs : [[ADR-0001 - Stockage des commandes]], [[ADR-0005 - Sécurisation des entrées, sorties et accès à la donnée]], [[ADR-0007 - PostgreSQL, MongoDB ou autre]], [[ADR-0010 - Garde-fous métier et contrôle humain de la promotion]], [[ADR-0011 - Estimation budgétaire]], [[ADR-0016 - Monitoring des logs avec Traceway]]
 - External references :
   - [Règlement (UE) 2016/679 (RGPD), EUR-Lex](https://eur-lex.europa.eu/eli/reg/2016/679/oj)
   - [Règlement (UE) 2024/1689 (AI Act), EUR-Lex](https://eur-lex.europa.eu/eli/reg/2024/1689/oj)
