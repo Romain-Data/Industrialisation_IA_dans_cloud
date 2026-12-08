@@ -1,0 +1,9 @@
+{
+  "name": "Système complet",
+  "checkType": "http",
+  "intervalSeconds": 300,
+  "timeoutSeconds": 10,
+  "failureThreshold": 3,
+  "path": "/health/system",
+  "config": {"method": "GET", "followRedirects": true, "assertions": {"statusCodes": [200], "bodyContains": "\"status\":\"ok\""}}
+}

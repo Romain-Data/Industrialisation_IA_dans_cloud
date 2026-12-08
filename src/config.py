@@ -51,6 +51,15 @@ RABBITMQ_URL = os.getenv("RABBITMQ_URL")
 RABBITMQ_ORDERS_QUEUE = os.getenv("RABBITMQ_ORDERS_QUEUE", "orders")
 RABBITMQ_PREDICTIONS_EXCHANGE = os.getenv("RABBITMQ_PREDICTIONS_EXCHANGE", "predictions")
 
+# Observabilité (ADR-0014 à 0016) : OpenTelemetry est configuré par ses variables standard
+# (OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS…) ; sans endpoint, rien n'est exporté.
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
+# État de santé du système (/health/system) : l'orchestrateur et l'import ERP ne sont
+# surveillés que si l'API connaît le serveur Prefect (prod). Un import réussi doit dater
+# de moins de ERP_IMPORT_MAX_AGE_MINUTES.
+PREFECT_API_URL = os.getenv("PREFECT_API_URL")
+ERP_IMPORT_MAX_AGE_MINUTES = int(os.getenv("ERP_IMPORT_MAX_AGE_MINUTES", "120"))
+
 # Flux temps réel de l'ERP, activé par le logisticien (ADR-0013) : lecture de MongoDB
 # toutes les ERP_STREAM_POLL_SECONDS secondes tant que le flux est actif.
 ERP_STREAM_POLL_SECONDS = float(os.getenv("ERP_STREAM_POLL_SECONDS", "2"))

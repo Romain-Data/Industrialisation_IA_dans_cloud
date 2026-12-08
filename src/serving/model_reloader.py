@@ -11,6 +11,8 @@ import logging
 import threading
 from collections.abc import Callable
 
+from src.serving import metrics
+
 logger = logging.getLogger(__name__)
 
 
@@ -29,14 +31,20 @@ class ModelReloader:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.current_version: str | None = None
+        # Dernière lecture du registre : True réussie, False en échec, None pas encore lue.
+        self.registry_reachable: bool | None = None
 
     def check_once(self) -> bool:
         """Recharge si le champion a changé. Retourne True s'il y a eu rechargement."""
         try:
             version = self._read_version()
         except Exception:  # noqa: BLE001 - registre injoignable : on garde le modèle servi
+            self.registry_reachable = False
+            metrics.model_reload_errors.add(1)
             logger.warning("Version du champion illisible : modèle en service conservé.")
             return False
+
+        self.registry_reachable = True
 
         if version is None or version == self.current_version:
             return False

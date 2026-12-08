@@ -7,12 +7,16 @@ de l'image Docker, avec PREFECT_API_URL pointant vers le serveur Prefect.
 
 from prefect import serve
 
-from src.config import ERP_PIPELINE_CRON
+from src.config import ERP_PIPELINE_CRON, LOG_LEVEL
+from src.infrastructure.telemetry import setup_telemetry
 from src.orchestration.flows import erp_pipeline
 
 
 def main() -> None:
     """Déploie le flow ERP (planifié et manuel) et exécute ses runs."""
+    # Traces, logs et métriques des runs vers Traceway si OTEL_EXPORTER_OTLP_ENDPOINT est
+    # défini (ADR-0014 à 0016) ; sinon rien n'est exporté.
+    setup_telemetry("express-delivery-orchestrator", log_level=LOG_LEVEL)
     serve(
         erp_pipeline.to_deployment(
             name="horaire",

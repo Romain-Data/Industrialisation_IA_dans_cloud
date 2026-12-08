@@ -1,6 +1,6 @@
 # ADR-0015 : Monitoring des traces avec Traceway
 
-- Status: Accepted (mise en œuvre en cours)
+- Status: Accepted
 - Date: 2026-12-08
 - Deciders: Romain
 - Tags: `monitoring`, `observabilité`, `traces`
@@ -28,11 +28,12 @@ Nous traçons l'API, le worker et l'orchestrateur avec **OpenTelemetry**, et nou
   - FastAPI : une trace par requête HTTP (mêmes exclusions que l'ADR-0014 : `/health/*` et flux SSE) ;
   - SQLAlchemy : un *span* par requête SQL ;
   - PyMongo : lectures de l'ERP (import et flux temps réel).
-- **Propagation à travers RabbitMQ** : le contexte de trace (en-tête `traceparent`, standard W3C) est ajouté aux en-têtes du message publié dans `orders`, puis relu par le worker. Une seule trace couvre ainsi l'API, l'attente dans la file et la prédiction. Le worker fait de même pour l'échange `predictions`. Cette propagation est écrite dans `src/infrastructure/rabbitmq.py`, derrière les contrats `OrderQueue` et `PredictionEvents` ; le domaine n'en dépend pas.
+- **Propagation à travers RabbitMQ** : le contexte de trace (en-tête `traceparent`, standard W3C) est ajouté aux en-têtes du message publié dans `orders`, puis relu par le worker. Une seule trace couvre ainsi l'API, l'attente dans la file et la prédiction. Le flux ERP du logisticien ouvre une trace par nouvelle commande (`erp_stream.order`), que le worker poursuit de la même façon. L'échange `predictions` n'est pas tracé : sa seule suite est l'envoi SSE, qui ne l'est pas non plus. Cette propagation est écrite dans `src/infrastructure/rabbitmq.py`, derrière les contrats `OrderQueue` et `PredictionEvents` ; le domaine n'en dépend pas.
 - ***Spans* manuels** pour les étapes que l'instrumentation automatique ne voit pas :
   - `worker.handle_order` et `predict` dans le worker ;
   - un *span* par tâche Prefect (`import-erp`, `decide-retraining`, `train`, et `monitor-model` de l'ADR-0017), avec en attributs le nombre de commandes traitées, la décision et la version du modèle produit.
 - **Attributs** : `order_id` (identifiant pseudonymisé, ADR-0012), `model_version`, `decision`. **Aucune variable de la commande** (distance, montant, zone…) et aucune adresse IP n'entre dans les *spans*.
+- **Requêtes hors trace écartées** : les sondes de santé, le rechargement du modèle et la lecture de l'ERP interrogent les bases en boucle, hors de toute requête tracée. Un échantillonneur (`DropOrphanClientSpans`) écarte ces requêtes SQL ou MongoDB isolées ; les mêmes requêtes, faites pendant une trace, sont gardées.
 - **Échantillonnage** : **100 %** des traces. Le volume est faible : au plus environ une commande par seconde quand l'ERP simulé tourne. À revoir si le volume augmente, avec un échantillonnage par ratio (`parentbased_traceidratio`).
 - **Lien avec les logs** : les logs émis pendant une trace portent son `trace_id` (ADR-0016).
 
@@ -52,7 +53,7 @@ Nous traçons l'API, le worker et l'orchestrateur avec **OpenTelemetry**, et nou
 - Les étapes lentes de l'import ERP ou de l'entraînement deviennent visibles.
 
 **Négatives**
-- La propagation dans RabbitMQ est du code à écrire et à tester : nous utilisons `pika`, et son instrumentation automatique est à vérifier au moment de l'implémentation.
+- La propagation dans RabbitMQ est du code à maintenir : `pika` n'a pas d'instrumentation automatique utilisable ici. Le contexte est écrit dans les en-têtes AMQP par `RabbitMQOrderQueue`, et testé contre un vrai broker.
 - Le flux SSE n'est pas tracé, car c'est une connexion longue. La dernière étape (l'envoi au navigateur) n'est mesurée que par le compteur d'événements abandonnés.
 - Davantage de dépendances OpenTelemetry dans les images de l'API et de l'orchestrateur.
 

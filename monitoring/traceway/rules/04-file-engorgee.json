@@ -1,0 +1,1 @@
+{"name": "File de commandes engorgée", "ruleType": "metric_threshold", "config": {"metricName": "orders.queue.depth", "aggregation": "min", "operator": "gt", "thresholdValue": 100, "lookbackMinutes": 5}, "severity": "critical", "cooldownMinutes": 15}

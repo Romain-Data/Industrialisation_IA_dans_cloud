@@ -1,6 +1,8 @@
 """Journal des imports ETL dans notre base (table erp_imports, migration 0003)."""
 
-from sqlalchemy import create_engine, select
+from datetime import UTC, datetime
+
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
 from src.abstraction.import_journal import ImportJournal
@@ -40,3 +42,12 @@ class SqlAlchemyImportJournal(ImportJournal):
                 )
             )
             session.commit()
+
+    def last_import_at(self, source: str) -> datetime | None:
+        query = select(func.max(ImportRecord.finished_at)).where(ImportRecord.source == source)
+        with self._engine.connect() as connection:
+            finished = connection.execute(query).scalar()
+        # SQLite rend des dates sans fuseau : elles sont enregistrées en UTC.
+        if finished is not None and finished.tzinfo is None:
+            finished = finished.replace(tzinfo=UTC)
+        return finished

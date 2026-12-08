@@ -1,6 +1,6 @@
 # ADR-0016 : Monitoring des logs avec Traceway
 
-- Status: Accepted (mise en œuvre en cours)
+- Status: Accepted
 - Date: 2026-12-08
 - Deciders: Romain
 - Tags: `monitoring`, `observabilité`, `logs`, `rgpd`
@@ -55,7 +55,7 @@ Ainsi, **Prefect** dit si le traitement s'est bien passé, **MLflow** dit ce que
   - uniquement des identifiants : `order_id`, `model_version`, `run_id`, numéro d'import ;
   - **jamais** les variables d'une commande, ni un secret, ni une URL de connexion (elles contiennent des mots de passe), ni le corps d'une requête.
 - **Les journaux d'accès d'uvicorn ne sont pas exportés** vers Traceway : ils contiennent l'adresse IP des appelants, et les métriques et traces (ADR-0014, 0015) donnent déjà le débit, les codes de réponse et la latence.
-- **Conservation** : **30 jours** dans Traceway, une durée suffisante pour analyser un incident. La rétention de Traceway n'est pas documentée : à vérifier à l'installation. Si elle n'existe pas, une tâche planifiée purgera les données plus anciennes.
+- **Conservation** : **30 jours** dans Traceway, une durée suffisante pour analyser un incident. C'est la rétention par défaut de Traceway (`SQLITE_RETENTION_DAYS`, purge toutes les heures), constatée dans la version 2.1.16.
 
 ### Alertes
 
@@ -83,7 +83,6 @@ En plus de celles de l'ADR-0014 :
 **Négatives**
 - Les logs existent en double (Coolify et Traceway, plus l'interface Prefect pour l'orchestrateur) : il y a plusieurs endroits où appliquer les règles de contenu.
 - Les scores existent en deux exemplaires : si l'envoi vers Traceway échoue, MLflow reste juste, mais le tableau de bord est incomplet.
-- La rétention automatique de Traceway n'est pas confirmée : une purge sera peut-être à écrire.
 - Sans les journaux d'accès dans Traceway, l'enquête sur un abus (beaucoup d'appels depuis une même IP) passe par les journaux du proxy de Coolify.
 
 **Neutres**

@@ -1,0 +1,1 @@
+{"name": "Plus aucune donnée reçue", "ruleType": "no_data", "config": {"dataType": "metrics", "silenceMinutes": 30}, "severity": "critical", "cooldownMinutes": 60}

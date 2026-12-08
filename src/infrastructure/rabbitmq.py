@@ -20,7 +20,7 @@ import pika
 from pika.adapters.blocking_connection import BlockingChannel
 from pika.exceptions import AMQPError
 
-from src.abstraction.order_queue import OrderQueue
+from src.abstraction.order_queue import TRACE_CONTEXT_KEY, OrderQueue
 from src.abstraction.prediction_events import PredictionEvents, PredictionListener
 
 logger = logging.getLogger(__name__)
@@ -55,10 +55,19 @@ class _Publisher:
             self._declare(self._channel)
         return self._channel
 
-    def publish(self, exchange: str, routing_key: str, body: bytes, persistent: bool) -> None:
+    def publish(
+        self,
+        exchange: str,
+        routing_key: str,
+        body: bytes,
+        persistent: bool,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         """Publie un message ; une connexion perdue est rouverte une fois."""
         properties = pika.BasicProperties(
-            content_type=CONTENT_TYPE, delivery_mode=PERSISTENT if persistent else None
+            content_type=CONTENT_TYPE,
+            delivery_mode=PERSISTENT if persistent else None,
+            headers=headers or None,
         )
         with self._lock:
             for attempt in (1, 2):
@@ -70,6 +79,15 @@ class _Publisher:
                     if attempt == 2:
                         raise
                     logger.warning("Connexion RabbitMQ perdue : reconnexion.")
+
+    def message_count(self, queue: str) -> int | None:
+        """Messages prêts dans `queue` (déclaration passive), None si injoignable."""
+        with self._lock:
+            try:
+                return self._ensure_channel().queue_declare(queue, passive=True).method.message_count
+            except AMQPError:
+                self._channel = None
+                return None
 
     def ping(self) -> bool:
         """Vrai si la connexion de publication est (ou peut être) ouverte."""
@@ -111,8 +129,11 @@ class RabbitMQOrderQueue(OrderQueue):
     def _declare(self, channel: BlockingChannel) -> None:
         channel.queue_declare(queue=self._queue, durable=True)
 
-    def publish(self, event: dict[str, Any]) -> None:
-        self._publisher.publish("", self._queue, json.dumps(event).encode(), persistent=True)
+    def publish(self, event: dict[str, Any], trace_context: dict[str, str] | None = None) -> None:
+        # Le contexte de trace voyage dans les en-têtes AMQP, pas dans le corps (ADR-0015).
+        self._publisher.publish(
+            "", self._queue, json.dumps(event).encode(), persistent=True, headers=trace_context
+        )
 
     def _consumer_channel(self) -> BlockingChannel:
         channel = getattr(self._consumer, "channel", None)
@@ -132,15 +153,22 @@ class RabbitMQOrderQueue(OrderQueue):
         """
         try:
             channel = self._consumer_channel()
-            _method, _properties, body = channel.basic_get(self._queue, auto_ack=True)
+            _method, properties, body = channel.basic_get(self._queue, auto_ack=True)
             if body is not None:
-                return json.loads(body)
+                event = json.loads(body)
+                headers = getattr(properties, "headers", None)
+                if headers:
+                    event[TRACE_CONTEXT_KEY] = dict(headers)
+                return event
             if timeout > 0:
                 self._consumer.connection.sleep(timeout)  # traite aussi les heartbeats
         except AMQPError:
             logger.warning("Consommation RabbitMQ interrompue : reconnexion au prochain appel.")
             self._consumer.channel = None
         return None
+
+    def depth(self) -> int | None:
+        return self._publisher.message_count(self._queue)
 
     def ping(self) -> bool:
         return self._publisher.ping()

@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 1,
+  "name": "Express Delivery : système",
+  "description": "État et performance du système entier : API, traitement asynchrone des commandes et modèle (ADR-0014). Compteurs en temporalité delta : totaux par intervalle.",
+  "widgets": [
+    {
+      "id": "api_requests_status",
+      "title": "API : requêtes par code de retour (par intervalle)",
+      "widgetType": "stacked_area",
+      "config": {
+        "colSpan": 2, "showLegend": true,
+        "sources": [{"type": "metric", "name": "http.server.request.duration.count", "aggregation": "sum",
+                     "groupBy": "http.response.status_code", "tagFilters": {"server_name": "express-delivery-api"}}]
+      }
+    },
+    {
+      "id": "api_active",
+      "title": "API : requêtes en cours (pic)",
+      "widgetType": "line_chart",
+      "config": {
+        "sources": [{"type": "metric", "name": "http.server.active_requests", "aggregation": "max",
+                     "tagFilters": {"server_name": "express-delivery-api"}}]
+      }
+    },
+    {
+      "id": "api_latency_p95",
+      "title": "API : latence P95 par route (secondes)",
+      "widgetType": "line_chart",
+      "config": {
+        "colSpan": 3, "showLegend": true, "unit": "s",
+        "sources": [{"type": "metric", "name": "http.server.request.duration", "aggregation": "p95",
+                     "groupBy": "http.route", "tagFilters": {"server_name": "express-delivery-api"}}]
+      }
+    },
+    {
+      "id": "queue_depth",
+      "title": "File orders : commandes en attente (pic)",
+      "widgetType": "area_chart",
+      "config": {
+        "thresholds": [{"value": 100, "color": "#ef4444"}],
+        "sources": [{"type": "metric", "name": "orders.queue.depth", "aggregation": "max"}]
+      }
+    },
+    {
+      "id": "worker_errors",
+      "title": "Worker : erreurs par cause",
+      "widgetType": "stacked_area",
+      "config": {
+        "showLegend": true,
+        "sources": [{"type": "metric", "name": "worker.errors", "aggregation": "sum", "groupBy": "reason"}]
+      }
+    },
+    {
+      "id": "erp_orders",
+      "title": "Commandes reçues du flux ERP",
+      "widgetType": "line_chart",
+      "config": {
+        "sources": [{"type": "metric", "name": "erp_stream.orders", "aggregation": "sum"}]
+      }
+    },
+    {
+      "id": "predictions_decision",
+      "title": "Modèle : prédictions par décision",
+      "widgetType": "stacked_area",
+      "config": {
+        "colSpan": 2, "showLegend": true,
+        "sources": [{"type": "metric", "name": "predictions", "aggregation": "sum", "groupBy": "decision"}]
+      }
+    },
+    {
+      "id": "model_served",
+      "title": "Modèle : version servie (registre MLflow)",
+      "widgetType": "bar_chart",
+      "config": {
+        "sources": [{"type": "metric", "name": "model.served", "aggregation": "last", "groupBy": "model_version"}]
+      }
+    },
+    {
+      "id": "prediction_p95",
+      "title": "Modèle : temps de calcul d'une prédiction, P95 (ms)",
+      "widgetType": "line_chart",
+      "config": {
+        "unit": "ms",
+        "sources": [{"type": "metric", "name": "prediction.duration", "aggregation": "p95"}]
+      }
+    },
+    {
+      "id": "predictions_version",
+      "title": "Modèle : prédictions par version",
+      "widgetType": "stacked_area",
+      "config": {
+        "showLegend": true,
+        "sources": [{"type": "metric", "name": "predictions", "aggregation": "sum", "groupBy": "model_version"}]
+      }
+    },
+    {
+      "id": "training_scores",
+      "title": "Modèle : scores du dernier entraînement",
+      "widgetType": "line_chart",
+      "config": {
+        "showLegend": true, "min": 0, "max": 1,
+        "sources": [
+          {"type": "metric", "name": "ml.training.roc_auc", "aggregation": "last", "label": "ROC AUC"},
+          {"type": "metric", "name": "ml.training.precision", "aggregation": "last", "label": "Précision"},
+          {"type": "metric", "name": "ml.training.recall", "aggregation": "last", "label": "Rappel"}
+        ]
+      }
+    },
+    {
+      "id": "model_reload_errors",
+      "title": "Modèle : échecs de lecture du registre",
+      "widgetType": "line_chart",
+      "config": {
+        "sources": [{"type": "metric", "name": "model.reload.errors", "aggregation": "sum"}]
+      }
+    },
+    {
+      "id": "sse_dropped",
+      "title": "Page logisticien : événements perdus",
+      "widgetType": "line_chart",
+      "config": {
+        "sources": [{"type": "metric", "name": "sse.events.dropped", "aggregation": "sum"}]
+      }
+    }
+  ]
+}

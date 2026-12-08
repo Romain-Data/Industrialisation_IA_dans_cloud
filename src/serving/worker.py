@@ -7,14 +7,20 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from src.abstraction.order_queue import OrderQueue
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind
+
+from src.abstraction.order_queue import TRACE_CONTEXT_KEY, OrderQueue
 from src.abstraction.order_store import OrderStore
 from src.abstraction.prediction_events import PredictionEvents
 from src.domain.classifier import Classifier
+from src.infrastructure.telemetry import extract_trace_context
+from src.serving import metrics
 from src.serving.schemas import Prediction, PredictionEvent
 from src.serving.service import compute_prediction
 
 logger = logging.getLogger(__name__)
+tracer = trace.get_tracer("express-delivery.worker")
 
 
 class OrderWorker:
@@ -45,22 +51,35 @@ class OrderWorker:
         return True
 
     def _handle(self, event: dict[str, Any]) -> None:
+        """Prédit une commande, dans la trace de la requête qui l'a publiée (ADR-0015)."""
+        parent = extract_trace_context(event.get(TRACE_CONTEXT_KEY))
         order = dict(event["order"])
         order_id = order.pop("order_id")
-        model = self._get_model()
+        with tracer.start_as_current_span(
+            "worker.handle_order",
+            context=parent,
+            kind=SpanKind.CONSUMER,
+            attributes={"order_id": order_id},
+        ) as span:
+            model = self._get_model()
 
-        if model is None:
-            logger.warning("Modèle indisponible, commande %s non prédite.", order_id)
-            return
+            if model is None:
+                metrics.worker_errors.add(1, {"reason": "model_unavailable"})
+                logger.warning("Modèle indisponible, commande %s non prédite.", order_id)
+                return
 
-        try:
-            prediction = compute_prediction(order_id, order, model)
-        except ValueError:
-            logger.exception("Commande %s invalide, prédiction ignorée.", order_id)
-            return
+            try:
+                prediction = compute_prediction(order_id, order, model)
+            except ValueError:
+                metrics.worker_errors.add(1, {"reason": "invalid_order"})
+                logger.exception("Commande %s invalide, prédiction ignorée.", order_id)
+                return
 
-        self._store.save_prediction(prediction)
-        self._announce(prediction)
+            span.set_attribute("model_version", str(prediction["model_version"]))
+            span.set_attribute("decision", str(prediction["decision"]))
+            self._store.save_prediction(prediction)
+            metrics.record_prediction(prediction)
+            self._announce(prediction)
 
     def _announce(self, prediction: dict[str, Any]) -> None:
         """Diffuse la prédiction enregistrée (page du logisticien, ADR-0013)."""
@@ -75,6 +94,7 @@ class OrderWorker:
         try:
             self._events.publish(event.model_dump(mode="json"))
         except Exception:  # la prédiction est en base : seule la notification est perdue
+            metrics.worker_errors.add(1, {"reason": "broadcast_failed"})
             logger.exception("Prédiction %s non diffusée.", prediction["order_id"])
 
     def _run(self) -> None:
@@ -82,6 +102,7 @@ class OrderWorker:
             try:
                 self.process_one(timeout=0.2)
             except Exception:
+                metrics.worker_errors.add(1, {"reason": "unexpected"})
                 logger.exception("Erreur inattendue dans le worker.")
 
     def start(self) -> None:

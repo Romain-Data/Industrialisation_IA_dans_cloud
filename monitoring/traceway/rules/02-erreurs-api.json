@@ -1,0 +1,1 @@
+{"name": "Erreurs de l'API", "ruleType": "error_rate_threshold", "config": {"thresholdPercent": 5, "lookbackMinutes": 5, "minRequests": 20}, "severity": "critical", "cooldownMinutes": 15}
