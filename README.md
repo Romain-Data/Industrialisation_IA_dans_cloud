@@ -226,7 +226,7 @@ TRACEWAY_PROJECT_ID=<id du projet> TRACEWAY_ALERT_EMAIL=<destinataire> \
 API_BASE_URL=https://<adresse de l'API> monitoring/traceway/apply.sh
 ```
 
-Sans `API_BASE_URL` (en local), seules les règles d'alerte sont créées : les moniteurs interrogeraient une API qui ne tourne pas en permanence. L'adresse du destinataire n'est jamais écrite dans le dépôt.
+Sans `API_BASE_URL` (en local), seules les règles d'alerte sont créées : les moniteurs interrogeraient une API qui ne tourne pas en permanence. Pour recevoir les alertes sur Telegram, ajouter `TRACEWAY_TELEGRAM_BOT_TOKEN` et `TRACEWAY_TELEGRAM_CHAT_ID` (l'e-mail devient alors facultatif). Le destinataire et le jeton du bot ne sont jamais écrits dans le dépôt.
 
 ## Configuration
 

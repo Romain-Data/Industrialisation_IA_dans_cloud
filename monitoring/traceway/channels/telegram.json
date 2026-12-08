@@ -1,0 +1,5 @@
+{
+  "name": "Alertes Express Delivery (Telegram)",
+  "channelType": "telegram",
+  "config": {"botToken": "", "chatId": ""}
+}
