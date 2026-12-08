@@ -1,5 +1,5 @@
 #!/bin/sh
-# Applique les alertes et moniteurs de l'ADR-0014 à un projet Traceway.
+# Applique les alertes, tableaux de bord et moniteurs de l'ADR-0014 à un projet Traceway.
 #
 # Prérequis : traceway-write connecté (traceway-write login), et jq.
 #   TRACEWAY_PROJECT_ID   projet Traceway cible (un par environnement)
@@ -42,6 +42,12 @@ channel_id=$(id_of channels channels "$(jq -r .name channel.json)")
 for rule in rules/*.json; do
   jq --argjson c "$channel_id" '.channelId = $c' "$rule" > "$tmp/rule.json"
   save alerts rules "$tmp/rule.json"
+done
+
+# Tableaux de bord : "upsert" remplace celui du même nom (partagé par les projets qui l'utilisent).
+for dashboard in dashboards/*.json; do
+  $TW dashboards import --file "$dashboard" --mode upsert --yes >/dev/null
+  echo "appliqué   : dashboards « $(jq -r .name "$dashboard") »"
 done
 
 if [ -z "$API_BASE_URL" ]; then

@@ -6,6 +6,7 @@ Configuration des alertes de [ADR-0014](../../IndusIAdansCloud/ADR/), appliquée
 |---|---|
 | `channel.json` | Canal e-mail. Le destinataire vient de `TRACEWAY_ALERT_EMAIL`, jamais du dépôt. |
 | `rules/*.json` | Une règle d'alerte par fichier. Le script y ajoute l'identifiant du canal. |
+| `dashboards/*.json` | Tableaux de bord, importés en mode `upsert` (remplace celui du même nom). |
 | `monitors/*.json` | Moniteurs HTTP. Le script construit l'URL à partir de `API_BASE_URL` et de `path`. |
 
 Les seuils sont des premières valeurs, à ajuster après quelques semaines d'observation.
