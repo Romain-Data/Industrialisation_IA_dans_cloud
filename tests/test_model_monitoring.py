@@ -9,6 +9,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
+from src.domain.classifier import decide
 from src.domain.evaluation import MIN_PRECISION
 from src.domain.features import (
     CATEGORICAL_FEATURES,
@@ -19,6 +20,7 @@ from src.domain.features import (
 from src.infrastructure.dev.collect import CollectDev
 from src.infrastructure.order_store import SqlAlchemyOrderStore
 from src.training.monitoring import (
+    DECISION_COLUMN,
     MIN_MONITORING_ROWS,
     PROBABILITY_COLUMN,
     alerts,
@@ -46,10 +48,35 @@ def current_period(orders, model, version="1", labeled=True):
     """Commandes prédites par `model`, comme les rend `predicted_orders_since`."""
     current = orders[[*FEATURE_COLUMNS, TARGET_COLUMN]].copy()
     current[PROBABILITY_COLUMN] = model.predict_proba(current[FEATURE_COLUMNS])[:, 1]
+    current[DECISION_COLUMN] = decide(model, current[PROBABILITY_COLUMN])
     current["model_version"] = version
     if not labeled:
         current[TARGET_COLUMN] = None
     return current
+
+
+def test_real_quality_uses_the_threshold_of_each_version(orders, model):
+    """Précision et rappel réels mesurés au seuil de la version, pas à 0,5."""
+    reference = reference_frame(orders.iloc[:2000], model)
+    current = current_period(orders.iloc[2000:], model)
+
+    at_default = monitor(reference, current).quality["1"]
+    at_strict = monitor(reference, current, {"1": 0.9}).quality["1"]
+
+    assert at_strict["precision"] > at_default["precision"]
+    assert at_strict["recall"] < at_default["recall"]
+    assert at_strict["roc_auc"] == pytest.approx(at_default["roc_auc"])
+
+
+def test_positive_rate_comes_from_the_decisions_taken(orders, model):
+    reference = reference_frame(orders.iloc[:2000], model)
+    current = current_period(orders.iloc[2000:], model)
+    current[DECISION_COLUMN] = False  # une version qui a tout refusé
+
+    result = monitor(reference, current)
+
+    assert result.positive_rate_current == 0.0
+    assert any("part d'éligibles" in message for message in alerts(result, {}))
 
 
 def test_no_alert_when_production_looks_like_training(orders, model):
@@ -137,4 +164,6 @@ def test_store_returns_predicted_orders_with_their_outcome(database_url, orders)
 
     assert recent["order_id"].tolist() == rows["order_id"].tolist()[1:]
     assert recent[TARGET_COLUMN].notna().tolist() == [True, False]
-    assert set(recent.columns) >= {*FEATURE_COLUMNS, PROBABILITY_COLUMN, "model_version", "predicted_at"}
+    assert set(recent.columns) >= {
+        *FEATURE_COLUMNS, PROBABILITY_COLUMN, DECISION_COLUMN, "model_version", "predicted_at"
+    }

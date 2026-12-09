@@ -19,7 +19,7 @@ Nous orchestrons l'import ERP et le réentraînement avec **Prefect 3.9.3**, aut
 
 - **Flow `erp-pipeline`** (`src/orchestration/flows.py`), trois tâches enchaînées :
   1. `import-erp` : import incrémental de l'ERP (ADR-0007), **3 reprises** espacées d'une minute en cas d'échec (MongoDB indisponible) ;
-  2. `decide-retraining` : réentraîner si au moins `RETRAIN_MIN_NEW_ORDERS` (500 par défaut) nouvelles commandes étiquetées sont arrivées depuis le dernier entraînement sur ces données (lu dans MLflow), ou si aucun entraînement n'a encore eu lieu ;
+  2. `decide-retraining` : réentraîner si au moins `RETRAIN_MIN_NEW_ORDERS` (40 000 par défaut depuis le 2026-12-08, voir plus bas) nouvelles commandes étiquetées sont arrivées depuis le dernier entraînement sur ces données (lu dans MLflow), ou si aucun entraînement n'a encore eu lieu ;
   3. `train` : entraînement sur un snapshot DuckLake, promotion selon l'ADR-0002 (**1 reprise**).
   Si l'import échoue, l'entraînement n'a pas lieu.
 - **Déploiements** : `horaire` (cron `ERP_PIPELINE_CRON`, `0 * * * *` par défaut) et `reentrainement-force` (lancé à la main depuis l'interface, réentraîne sans condition).
@@ -90,6 +90,16 @@ La prod est l'environnement le plus complet ; la préprod garde la tâche planif
 - **CI/CD** : le job `deploy-prod` déploie aussi l'orchestrateur, avec la même version, une fois l'API vérifiée (variable `COOLIFY_ORCHESTRATOR_UUID` de l'environnement GitHub `prod`).
 - **Allumage et extinction** : `scripts/coolify_power.py on|off|status` gère toutes ces ressources dans l'ordre des dépendances.
 - **Vérification (20/11)** : un run `reentrainement-force` s'est terminé avec succès (import de 1 035 commandes étiquetées, décision, entraînement). Les artefacts ont été écrits dans le volume de l'API. Le candidat (ROC AUC 0,888, précision 0,687 < 0,85) n'a pas remplacé le champion, comme le prévoit le garde-fou de l'ADR-0010.
+
+## Mise à jour (2026-12-08) : seuil de réentraînement relevé à 40 000
+
+Les logs du pipeline, visibles dans Traceway depuis la v0.5.0, ont montré que le seuil de 500 était bien trop bas pour l'ERP de prod. Celui-ci apporte environ 1 800 commandes étiquetées par heure : le modèle était donc réentraîné **à chaque exécution horaire**. Aucun candidat ne respectait le garde-fou de précision (≥ 0,85, ADR-0010) : tous restaient `challenger`, en attente d'une décision humaine. Depuis la mise en prod du 20 novembre, le registre MLflow a accumulé plus de 400 versions, pour un champion inchangé (version 3).
+
+Le seuil passe à **40 000** nouvelles commandes étiquetées, soit environ **un réentraînement par jour**. C'est assez pour qu'un candidat apporte des données vraiment nouvelles, et assez peu de versions pour qu'un humain puisse décider de chacune.
+
+- Le seuil reste réglable par `RETRAIN_MIN_NEW_ORDERS`, sans changer le code. Le déploiement `reentrainement-force` réentraîne toujours sans condition.
+- La surveillance quotidienne du modèle (ADR-0017) signale une dérive ou une baisse de performance sans attendre ce seuil.
+- Les versions déjà créées restent dans le registre ; on peut les archiver à part.
 
 ## Links
 

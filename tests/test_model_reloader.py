@@ -62,7 +62,7 @@ def test_running_api_serves_the_new_champion_without_restart(tmp_path, monkeypat
     class SmallCollect(CollectDev):
         seed = 42
 
-        def collect_data(self, n_rows=500, random_state=None):
+        def collect_data(self, n_rows=2000, random_state=None):
             return super().collect_data(n_rows=n_rows, random_state=random_state or self.seed)
 
     class OtherSmallCollect(SmallCollect):

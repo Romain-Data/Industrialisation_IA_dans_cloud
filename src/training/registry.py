@@ -1,6 +1,6 @@
 """Registre MLflow : configuration de l'expérience et promotion du champion (ADR-0002)."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -9,6 +9,7 @@ import mlflow
 import mlflow.sklearn
 import pandas as pd
 from mlflow import MlflowClient
+from mlflow.entities import Run
 from mlflow.entities.model_registry import ModelVersion
 
 from src.config import (
@@ -20,7 +21,7 @@ from src.config import (
     PROMOTION_METRIC,
     REGISTERED_MODEL_NAME,
 )
-from src.domain.classifier import Classifier
+from src.domain.classifier import DEFAULT_THRESHOLD, Classifier
 from src.domain.evaluation import evaluate, guardrail_failures
 from src.domain.features import DATA_SCHEMA_VERSION
 
@@ -145,17 +146,30 @@ def load_champion() -> Champion | None:
 
 def training_scores(versions: Iterable[str], metric: str = PROMOTION_METRIC) -> dict[str, float]:
     """Score d'entraînement de chaque version (pour le comparer à son score en production)."""
+    return {
+        version: run.data.metrics[metric]
+        for version, run in _version_runs(versions)
+        if metric in run.data.metrics
+    }
+
+
+def decision_thresholds(versions: Iterable[str]) -> dict[str, float]:
+    """Seuil de décision de chaque version ; 0,5 pour celles d'avant le seuil par version."""
+    return {
+        version: float(run.data.params.get("decision_threshold", DEFAULT_THRESHOLD))
+        for version, run in _version_runs(versions)
+    }
+
+
+def _version_runs(versions: Iterable[str]) -> Iterator[tuple[str, Run]]:
+    """Run MLflow de chaque version connue du registre (les autres sont ignorées)."""
     client = MlflowClient()
-    scores = {}
     for version in versions:
         try:
             run_id = client.get_model_version(REGISTERED_MODEL_NAME, str(version)).run_id
         except mlflow.MlflowException:
             continue  # version inconnue du registre (ex. modèle de démonstration)
-        value = client.get_run(run_id).data.metrics.get(metric)
-        if value is not None:
-            scores[str(version)] = value
-    return scores
+        yield str(version), client.get_run(run_id)
 
 
 def _load_version(version: int | str) -> Classifier:

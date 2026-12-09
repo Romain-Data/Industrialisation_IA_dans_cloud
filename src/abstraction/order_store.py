@@ -77,5 +77,6 @@ class OrderStore(ABC):
         """Commandes prédites depuis `since`, pour le monitoring du modèle (ADR-0017).
 
         Colonnes : order_id, les FEATURE_COLUMNS, la cible (vide tant que le résultat n'est
-        pas connu), `probability`, `model_version` et `predicted_at`.
+        pas connu), `probability`, `decision_eligible` (décision prise), `model_version` et
+        `predicted_at`.
         """

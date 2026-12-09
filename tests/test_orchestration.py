@@ -6,6 +6,7 @@ import pytest
 from mlflow import MlflowClient
 from prefect.testing.utilities import prefect_test_harness
 
+from src.domain.classifier import decide
 from src.domain.features import FEATURE_COLUMNS
 from src.infrastructure.dev.in_memory_order_repository import InMemoryOrderRepository
 from src.infrastructure.order_store import SqlAlchemyOrderStore
@@ -110,15 +111,19 @@ def test_model_monitoring_without_champion_does_nothing(prefect_server, erp):
 def test_model_monitoring_archives_its_report_in_mlflow(prefect_server, erp, database_url):
     """Modèle entraîné par le pipeline et promu, puis ses prédictions sur les commandes."""
     flows.erp_pipeline(min_new_orders=100)
-    promote_version()  # sur 300 commandes, le garde-fou de précision en fait un challenger
+    if load_champion() is None:  # sur 300 commandes, le garde-fou peut en faire un challenger
+        promote_version()
     champion = load_champion()
     store = SqlAlchemyOrderStore(database_url)
     orders = store.export_labeled_orders()
     probabilities = champion.model.predict_proba(orders[FEATURE_COLUMNS])[:, 1]
-    for order_id, probability in zip(orders["order_id"], probabilities, strict=True):
+    decisions = decide(champion.model, probabilities)
+    for order_id, probability, eligible in zip(
+        orders["order_id"], probabilities, decisions, strict=True
+    ):
         store.save_prediction({
-            "order_id": order_id, "express_eligible": bool(probability >= 0.5),
-            "decision": "eligible" if probability >= 0.5 else "not_eligible",
+            "order_id": order_id, "express_eligible": bool(eligible),
+            "decision": "oui" if eligible else "non",
             "probability": float(probability), "model_version": champion.version,
             "predicted_at": datetime.now(UTC),
         })

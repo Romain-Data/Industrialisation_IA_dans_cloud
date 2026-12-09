@@ -8,7 +8,6 @@ RANDOM_STATE = 42
 PROJECT_NAME = "eligibilite-livraison-express"
 # 2.0.0 : vocabulaire des données aligné sur l'ERP (ADR-0007), incompatible avec 1.x.
 MODEL_VERSION = "2.0.0"
-DEFAULT_THRESHOLD = 0.5
 
 ARTIFACTS_DIR = Path("artifacts")
 
@@ -30,7 +29,8 @@ ERP_IMPORT_BATCH_SIZE = int(os.getenv("ERP_IMPORT_BATCH_SIZE", "1000"))
 # Orchestration Prefect (ADR-0009) : import ERP toutes les heures, réentraînement dès
 # qu'assez de nouvelles commandes étiquetées sont arrivées.
 ERP_PIPELINE_CRON = os.getenv("ERP_PIPELINE_CRON", "0 * * * *")
-RETRAIN_MIN_NEW_ORDERS = int(os.getenv("RETRAIN_MIN_NEW_ORDERS", "500"))
+# Environ une journée d'ERP en prod (~1 800 commandes étiquetées par heure) : ADR-0009.
+RETRAIN_MIN_NEW_ORDERS = int(os.getenv("RETRAIN_MIN_NEW_ORDERS", "40000"))
 # Monitoring du modèle (ADR-0017) : chaque jour, dérive et performance réelle sur les
 # commandes prédites ces derniers jours.
 MODEL_MONITORING_CRON = os.getenv("MODEL_MONITORING_CRON", "0 6 * * *")
