@@ -1,1 +1,1 @@
-{"name": "Pipeline ERP en échec", "ruleType": "task_failure_rate", "config": {"taskName": "erp-pipeline", "thresholdPercent": 0, "lookbackMinutes": 120, "minExecutions": 1}, "severity": "warning", "cooldownMinutes": 60}
+{"name": "Pipeline ERP en échec", "ruleType": "task_failure_rate", "config": {"taskName": "erp-pipeline", "thresholdPercent": 1, "lookbackMinutes": 120, "minExecutions": 1}, "severity": "warning", "cooldownMinutes": 60}
