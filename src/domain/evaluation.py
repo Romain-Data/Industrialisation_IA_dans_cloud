@@ -14,16 +14,18 @@ commande (empreinte SHA-256) :
 
 import hashlib
 
+import numpy as np
 import pandas as pd
 from sklearn.metrics import (
     accuracy_score,
     f1_score,
+    precision_recall_curve,
     precision_score,
     recall_score,
     roc_auc_score,
 )
 
-from src.domain.classifier import Classifier
+from src.domain.classifier import Classifier, decide
 from src.domain.features import FEATURE_COLUMNS, TARGET_COLUMN
 
 ID_COLUMN = "order_id"
@@ -60,7 +62,7 @@ def evaluate(model: Classifier, holdout: pd.DataFrame) -> dict[str, float]:
     """Métriques d'un modèle sur le jeu d'évaluation."""
     y_true = holdout[TARGET_COLUMN]
     y_proba = model.predict_proba(holdout[FEATURE_COLUMNS])[:, 1]
-    y_pred = (y_proba >= 0.5).astype(int)
+    y_pred = decide(model, y_proba).astype(int)  # au seuil propre au modèle
     return {
         "accuracy": float(accuracy_score(y_true, y_pred)),
         "precision": float(precision_score(y_true, y_pred, zero_division=0)),
@@ -78,6 +80,8 @@ def evaluate(model: Classifier, holdout: pd.DataFrame) -> dict[str, float]:
 # Part minimale des « oui » réellement faisables : au moins 85 % des livraisons express
 # promises doivent pouvoir être tenues.
 MIN_PRECISION = 0.85
+# Marge visée au-dessus de MIN_PRECISION par le seuil de décision d'une version.
+THRESHOLD_PRECISION_MARGIN = 0.01
 # Baisse maximale du ROC AUC sur un segment (zone, météo) par rapport au champion :
 # un gain global ne doit pas cacher une dégradation pour une partie des clients.
 MAX_SEGMENT_AUC_DROP = 0.05
@@ -89,8 +93,45 @@ MIN_SEGMENT_ROWS = 50
 MAX_POSITIVE_RATE_SHIFT = 0.05
 
 
+def precision_threshold(y_true: pd.Series, y_proba: np.ndarray) -> float:
+    """Seuil de décision : le plus bas dont la précision est, avec 95 % de confiance,
+    d'au moins MIN_PRECISION + THRESHOLD_PRECISION_MARGIN.
+
+    - Le plus bas, pour garder le plus de « oui » possible (rappel) sous la contrainte.
+    - « Avec 95 % de confiance » : borne basse de Wilson de la précision. Avec peu de
+      données, le seuil monte par prudence, et un pic de précision dû au hasard sur
+      quelques commandes ne suffit pas ; avec celles de la prod (plus d'un million de
+      commandes), la borne et l'estimation se confondent.
+    - La marge : la précision du jeu d'évaluation, qui décide de la promotion, varie
+      autour de celle estimée ici ; viser exactement 0,85 la ferait manquer une fois
+      sur deux.
+    Si aucun seuil ne convient, le plus précis : le candidat échouera sans doute au
+    garde-fou et un humain tranchera (ADR-0010).
+    `y_proba` doit venir de commandes que le modèle n'a pas vues (validation croisée).
+    """
+    precision, recall, thresholds = precision_recall_curve(y_true, y_proba)
+    precision, recall = precision[:-1], recall[:-1]  # la dernière valeur n'a pas de seuil
+    true_positives = recall * int(np.sum(y_true))
+    predicted_positives = np.divide(
+        true_positives, precision, out=np.zeros_like(precision), where=precision > 0
+    )
+    target = MIN_PRECISION + THRESHOLD_PRECISION_MARGIN
+    reached = np.flatnonzero(_wilson_lower_bound(precision, predicted_positives) >= target)
+    index = reached[0] if reached.size else int(np.argmax(precision))
+    return float(thresholds[index])
+
+
+def _wilson_lower_bound(rate: np.ndarray, count: np.ndarray, z: float = 1.645) -> np.ndarray:
+    """Borne basse unilatérale à 95 % (Wilson) d'une proportion observée sur `count` cas."""
+    count = np.maximum(count, 1)
+    z2 = z * z
+    centre = rate + z2 / (2 * count)
+    spread = z * np.sqrt(rate * (1 - rate) / count + z2 / (4 * count * count))
+    return (centre - spread) / (1 + z2 / count)
+
+
 def _positive_rate(model: Classifier, holdout: pd.DataFrame) -> float:
-    return float((model.predict_proba(holdout[FEATURE_COLUMNS])[:, 1] >= 0.5).mean())
+    return float(decide(model, model.predict_proba(holdout[FEATURE_COLUMNS])[:, 1]).mean())
 
 
 def _segment_auc(model: Classifier, holdout: pd.DataFrame, column: str) -> dict[str, float]:

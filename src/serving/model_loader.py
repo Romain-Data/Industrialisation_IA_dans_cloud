@@ -9,13 +9,12 @@ from mlflow import MlflowClient
 
 from src.config import (
     CHAMPION_ALIAS,
-    DEFAULT_THRESHOLD,
     MLFLOW_TRACKING_URI,
     MODEL_VERSION,
     PROJECT_NAME,
     REGISTERED_MODEL_NAME,
 )
-from src.domain.classifier import Classifier
+from src.domain.classifier import DEFAULT_THRESHOLD, Classifier
 from src.domain.features import TARGET_COLUMN
 
 MODEL_URI = f"models:/{REGISTERED_MODEL_NAME}@{CHAMPION_ALIAS}"
@@ -37,16 +36,24 @@ def champion_version() -> str | None:
 
 
 def load_model() -> Classifier:
-    """Charge la version du modèle portant l'alias champion dans le registre MLflow."""
-    mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
+    """Charge la version du modèle portant l'alias champion dans le registre MLflow.
 
+    Le modèle est chargé par son numéro de version, qu'il garde (`registry_version`) :
+    chaque prédiction enregistre ainsi la version qui l'a faite, ce dont le monitoring
+    a besoin pour suivre la qualité réelle de chaque version (ADR-0017).
+    """
+    version = champion_version()
     try:
-        return mlflow.sklearn.load_model(MODEL_URI)
+        if version is None:
+            raise mlflow.MlflowException(f"aucune version avec l'alias {CHAMPION_ALIAS}")
+        model = mlflow.sklearn.load_model(f"models:/{REGISTERED_MODEL_NAME}/{version}")
     except mlflow.MlflowException as error:
         raise FileNotFoundError(
             f"Modèle introuvable : {MODEL_URI}. "
             "Lancer l'entraînement avant de démarrer le service."
         ) from error
+    model.registry_version = version
+    return model
 
 
 def load_model_card() -> dict[str, Any] | None:
@@ -75,7 +82,7 @@ def load_model_card() -> dict[str, Any] | None:
         "model_type": run.data.params.get("model_type", "LogisticRegression"),
         "task": "binary classification",
         "target": features.get("target", TARGET_COLUMN),
-        "threshold": DEFAULT_THRESHOLD,
+        "threshold": float(run.data.params.get("decision_threshold", DEFAULT_THRESHOLD)),
         "trained_at": datetime.fromtimestamp(run.info.start_time / 1000, UTC),
         "features": features["features"],
         "metrics": run.data.metrics,

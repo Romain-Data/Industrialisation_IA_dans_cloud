@@ -22,8 +22,7 @@ from typing import Any
 
 import pandas as pd
 
-from src.config import DEFAULT_THRESHOLD
-from src.domain.classifier import Classifier
+from src.domain.classifier import DEFAULT_THRESHOLD, Classifier, decide
 from src.domain.evaluation import MAX_POSITIVE_RATE_SHIFT, MIN_PRECISION
 from src.domain.features import (
     CATEGORICAL_FEATURES,
@@ -37,6 +36,8 @@ from src.domain.features import (
 os.environ.setdefault("DO_NOT_TRACK", "1")
 
 PROBABILITY_COLUMN = "probability"
+# Décision prise (au seuil de la version qui a prédit) : la part d'éligibles en découle.
+DECISION_COLUMN = "decision_eligible"
 # En dessous, la performance réelle est trop bruitée pour être interprétée.
 MIN_MONITORING_ROWS = 200
 # Part des variables en dérive à partir de laquelle le jeu entier est en dérive (Evidently).
@@ -76,16 +77,24 @@ class MonitoringResult:  # pylint: disable=too-many-instance-attributes
 
 
 def reference_frame(training_orders: pd.DataFrame, champion: Classifier) -> pd.DataFrame:
-    """Données d'entraînement du champion, avec la probabilité qu'il leur donne."""
+    """Données d'entraînement du champion, avec la probabilité qu'il leur donne et sa
+    décision (à son propre seuil)."""
     reference = training_orders[[*FEATURE_COLUMNS, TARGET_COLUMN]].copy()
     reference[PROBABILITY_COLUMN] = champion.predict_proba(reference[FEATURE_COLUMNS])[:, 1]
+    reference[DECISION_COLUMN] = decide(champion, reference[PROBABILITY_COLUMN])
     return reference
 
 
-def monitor(reference: pd.DataFrame, current: pd.DataFrame) -> MonitoringResult:
-    """Compare la période courante (`predicted_orders_since`) à la référence."""
+def monitor(
+    reference: pd.DataFrame, current: pd.DataFrame, thresholds: dict[str, float] | None = None
+) -> MonitoringResult:
+    """Compare la période courante (`predicted_orders_since`) à la référence.
+
+    `thresholds` : seuil de décision de chaque version (0,5 pour une version absente),
+    pour mesurer sa précision et son rappel réels avec les décisions qu'elle a prises.
+    """
     labeled = current[current[TARGET_COLUMN].notna()]
-    evidently = run_evidently(reference, current, labeled)
+    evidently = run_evidently(reference, current, labeled, thresholds or {})
     return MonitoringResult(
         current_rows=len(current),
         labeled_rows=len(labeled),
@@ -146,7 +155,10 @@ class EvidentlyOutput:
 
 
 def run_evidently(
-    reference: pd.DataFrame, current: pd.DataFrame, labeled: pd.DataFrame
+    reference: pd.DataFrame,
+    current: pd.DataFrame,
+    labeled: pd.DataFrame,
+    thresholds: dict[str, float],
 ) -> EvidentlyOutput:
     """Seul appel à Evidently : dérive des données et des prédictions, qualité réelle.
 
@@ -158,7 +170,8 @@ def run_evidently(
                              reports={"drift": drift_html})
     for version, rows in labeled.groupby("model_version"):
         if len(rows) >= MIN_MONITORING_ROWS and rows[TARGET_COLUMN].nunique() == 2:
-            scores, html = _quality_report(rows)
+            threshold = thresholds.get(str(version), DEFAULT_THRESHOLD)
+            scores, html = _quality_report(rows, threshold)
             output.quality[str(version)] = {**scores, "rows": float(len(rows))}
             output.reports[f"quality-{version}"] = html
     return output
@@ -183,7 +196,7 @@ def _drift_report(
     return *_read_drift(snapshot.dict()["metrics"]), snapshot.get_html_str(as_iframe=False)
 
 
-def _quality_report(rows: pd.DataFrame) -> tuple[dict[str, float], str]:
+def _quality_report(rows: pd.DataFrame, threshold: float) -> tuple[dict[str, float], str]:
     # pylint: disable=import-outside-toplevel
     from evidently import BinaryClassification, DataDefinition, Dataset, Report
     from evidently.presets import ClassificationPreset
@@ -196,7 +209,7 @@ def _quality_report(rows: pd.DataFrame) -> tuple[dict[str, float], str]:
         ],
     )
     data = rows[[TARGET_COLUMN, PROBABILITY_COLUMN]].astype({TARGET_COLUMN: int})
-    snapshot = Report([ClassificationPreset()]).run(
+    snapshot = Report([ClassificationPreset(probas_threshold=threshold)]).run(
         Dataset.from_pandas(data, data_definition=definition), None
     )
     return _read_quality(snapshot.dict()["metrics"]), snapshot.get_html_str(as_iframe=False)
@@ -232,4 +245,4 @@ def _read_quality(metrics: list[dict[str, Any]]) -> dict[str, float]:
 def _positive_rate(orders: pd.DataFrame) -> float:
     if orders.empty:
         return 0.0
-    return float((orders[PROBABILITY_COLUMN] >= DEFAULT_THRESHOLD).mean())
+    return float(orders[DECISION_COLUMN].astype(bool).mean())

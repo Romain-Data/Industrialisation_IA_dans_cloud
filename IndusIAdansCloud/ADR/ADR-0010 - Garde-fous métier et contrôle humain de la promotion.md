@@ -7,7 +7,7 @@
 
 ## Context
 
-Le modèle est réentraîné en prod dès que `RETRAIN_MIN_NEW_ORDERS` (500) nouvelles commandes étiquetées sont arrivées (ADR-0009). Jusqu'ici, la promotion était **entièrement automatique** : un candidat au `roc_auc` strictement supérieur à celui du champion, mesuré sur le même jeu d'évaluation (ADR-0002, mise à jour du 2026-11-18), devenait champion, et l'API le chargeait dans la minute. L'humain n'intervenait qu'après coup, par un rollback.
+Le modèle est réentraîné en prod dès que `RETRAIN_MIN_NEW_ORDERS` (500 à l'époque, 40 000 depuis le 2026-12-08) nouvelles commandes étiquetées sont arrivées (ADR-0009). Jusqu'ici, la promotion était **entièrement automatique** : un candidat au `roc_auc` strictement supérieur à celui du champion, mesuré sur le même jeu d'évaluation (ADR-0002, mise à jour du 2026-11-18), devenait champion, et l'API le chargeait dans la minute. L'humain n'intervenait qu'après coup, par un rollback.
 
 Or le `roc_auc` mesure la qualité du **classement** des commandes, pas les décisions prises **au seuil** (0,5), qui sont celles que voit le métier. Un modèle peut gagner en `roc_auc` et pourtant :
 
@@ -105,6 +105,36 @@ plus tard : résultat réel ──▶ comparaison champion / challenger ──�
 4. au-delà d'un volume suffisant (par exemple 1 000 commandes avec résultat), le rapport est présenté à l'humain, qui promeut ou écarte le challenger avec `python -m src.training.promote`.
 
 Une étape intermédiaire possible est le **déploiement canari** : le challenger répond réellement pour une petite part des commandes (5 %). Il donne des résultats plus vite que le mode shadow, mais il expose des clients à un modèle non validé ; il ne convient donc qu'une fois les garde-fous hors ligne passés.
+
+## Mise à jour (2026-12-08) : un seuil de décision par version
+
+**Constat.** Sur les données de l'ERP, aucun candidat ne passait le garde-fou de précision : 0,68 environ, pour un ROC AUC de 0,896. Une simulation de 150 000 commandes avec le générateur de l'ERP donne les mêmes chiffres, et montre que la règle exacte qui produit la cible (le meilleur modèle possible) plafonne elle-même à **0,77 de précision au seuil de 0,5**. Le modèle n'est pas en cause : il atteint déjà le ROC AUC maximal (0,898). Trois raisons à cette limite :
+
+- la cible est tirée au sort à partir d'une probabilité, une part de hasard qu'aucun modèle ne peut prédire ;
+- seulement 34 % des commandes de l'ERP sont éligibles, contre 78 % dans les données synthétiques ;
+- `class_weight="balanced"` fait dire « oui » plus souvent : le rappel monte, la précision baisse.
+
+Avec un seuil fixé à 0,5, le garde-fou de 0,85 était donc **inatteignable** : chaque réentraînement produisait un challenger, et le champion restait la version 3. Entraînée sur les données synthétiques, celle-ci n'est précise qu'en disant rarement « oui » : sur l'ERP, elle a un rappel de 0,39.
+
+**Décision.** Le garde-fou de précision ne change pas. Ce qui change, c'est le seuil de décision : il n'est plus fixé à 0,5 mais **choisi à l'entraînement de chaque version**. C'est le plus bas seuil dont la précision, estimée par validation croisée (3 plis) sur les commandes d'entraînement, atteint 0,86 avec 95 % de confiance (borne basse de Wilson).
+
+- **La marge de 0,01** : c'est le jeu d'évaluation commun qui décide de la promotion. Viser exactement 0,85 le ferait échouer une fois sur deux.
+- **La borne de confiance** : avec peu de commandes, le seuil monte par prudence, et un pic de précision dû au hasard ne compte pas. Avec les volumes de la prod (plus d'un million de commandes), elle ne change presque rien.
+
+- Le modèle enregistré porte son seuil : c'est un `FixedThresholdClassifier` de scikit-learn, et le seuil est aussi noté dans le paramètre `decision_threshold` du run. L'API, la promotion (précision, part d'éligibles) et le monitoring (ADR-0017) utilisent chacun le seuil de la version concernée.
+- Le jeu d'évaluation commun (ADR-0002) ne sert pas à choisir le seuil : il mesure honnêtement ce choix.
+- Les versions antérieures n'ont pas de seuil enregistré et gardent 0,5.
+
+**Compromis métier, assumé.** On garantit qu'au moins 85 % des « oui » sont tenables, au prix du rappel. Mesures sur 150 000 commandes simulées de l'ERP, sur le jeu d'évaluation :
+
+| | Seuil | Précision | Rappel | Part de « oui » |
+|---|---|---|---|---|
+| Version 3 (entraînée sur les données synthétiques) | 0,5 | 0,888 | 0,392 | 15,1 % |
+| Nouveau candidat | 0,842 | 0,868 | 0,460 | 18,2 % |
+
+Le candidat respecte tous les garde-fous face à la version 3 : précision, segments, part d'éligibles (+3,1 points). Il serait donc promu automatiquement. Pour gagner du rappel, il faudrait baisser l'exigence de précision, et c'est au métier d'en décider.
+
+**Correction liée.** Les prédictions enregistraient la version du contrat de l'API (`2.0.0`) au lieu de la version du modèle dans le registre. La qualité réelle « par version » du monitoring ne correspondait donc à aucune version. L'API charge désormais le champion par son numéro de version et enregistre ce numéro avec chaque prédiction.
 
 ## Links
 

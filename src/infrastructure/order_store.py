@@ -181,10 +181,16 @@ class SqlAlchemyOrderStore(OrderStore):
         ]
         # INSERT ... ON CONFLICT DO NOTHING : rejouer un import ne crée aucun doublon.
         insert = postgresql_insert if self._engine.dialect.name == "postgresql" else sqlite_insert
-        statement = insert(OrderRecord).values(rows).on_conflict_do_nothing(index_elements=["order_id"])
+        statement = (
+            insert(OrderRecord)
+            .values(rows)
+            .on_conflict_do_nothing(index_elements=["order_id"])
+            # On compte les lignes renvoyées : avec psycopg, `rowcount` vaut -1 pour cet INSERT.
+            .returning(OrderRecord.order_id)
+        )
 
         with self._engine.begin() as connection:
-            return connection.execute(statement).rowcount
+            return len(connection.execute(statement).all())
 
     def last_order_id(self, prefix: str) -> str | None:
         query = select(func.max(OrderRecord.order_id)).where(OrderRecord.order_id.like(f"{prefix}%"))
@@ -229,6 +235,7 @@ class SqlAlchemyOrderStore(OrderStore):
             *(getattr(OrderRecord, column) for column in FEATURE_COLUMNS),
             OrderRecord.express_eligible.label(TARGET_COLUMN),
             PredictionRecord.probability,
+            PredictionRecord.express_eligible.label("decision_eligible"),
             PredictionRecord.model_version,
             PredictionRecord.predicted_at,
         ]

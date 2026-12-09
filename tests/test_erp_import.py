@@ -103,6 +103,20 @@ def test_rerunning_the_import_adds_nothing(erp, store, journal):
     assert len(store.export_labeled_orders()) == 40
 
 
+def test_import_counts_only_the_orders_really_inserted(store):
+    """Le nombre renvoyé vient des lignes insérées (RETURNING), pas de `rowcount`,
+    qui vaut -1 avec psycopg sur PostgreSQL (vérifié à la main, la CI teste sur SQLite)."""
+    rows = [
+        {**{k: v for k, v in vars(o).items() if k != "order_date"},
+         "created_at": o.order_date, "express_eligible": label}
+        for o, label in (to_labeled_entity(order) for order in erp_orders(5))
+    ]
+
+    assert store.import_orders(rows[:3]) == 3
+    assert store.import_orders(rows) == 2
+    assert store.import_orders(rows) == 0
+
+
 def test_import_is_incremental(erp, store, journal):
     import_erp_orders(erp, store, journal)
     for order in erp_orders(5, first_sequence=41):
