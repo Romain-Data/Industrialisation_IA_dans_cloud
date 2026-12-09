@@ -14,7 +14,7 @@ from src.training.registry import promote_version
 
 class SmallCollect(Collect):
     def collect_data(self):
-        return CollectDev().collect_data(n_rows=500)
+        return CollectDev().collect_data(n_rows=2000)
 
 
 def test_training_registers_model_and_sets_champion(tmp_path, monkeypatch):
@@ -122,9 +122,16 @@ def aliases():
     }
 
 
+def unreachable_precision_floor(monkeypatch):
+    """Plancher de précision que le modèle ne peut pas atteindre : 0,99, et un seuil de
+    décision fixé à 0,5 (sinon le seuil choisi à l'entraînement s'adapte au plancher)."""
+    monkeypatch.setattr("src.domain.evaluation.MIN_PRECISION", 0.99)
+    monkeypatch.setattr("src.training.train.precision_threshold", lambda *_: 0.5)
+
+
 def test_first_model_below_precision_floor_is_not_served(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("src.domain.evaluation.MIN_PRECISION", 0.99)
+    unreachable_precision_floor(monkeypatch)
 
     _, _, run_id = run_training(SmallCollect())
 
@@ -139,7 +146,7 @@ def test_better_candidate_violating_a_guardrail_becomes_challenger(tmp_path, mon
     disable_guardrails(monkeypatch)
     run_training(ShuffledLabelsCollect())  # champion médiocre, version 1
 
-    monkeypatch.setattr("src.domain.evaluation.MIN_PRECISION", 0.99)
+    unreachable_precision_floor(monkeypatch)
     run_training(SmallCollect())  # meilleur ROC AUC, mais précision insuffisante
 
     assert aliases() == {CHAMPION_ALIAS: 1, CHALLENGER_ALIAS: 2}
@@ -147,7 +154,7 @@ def test_better_candidate_violating_a_guardrail_becomes_challenger(tmp_path, mon
 
 def test_human_validates_the_challenger(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("src.domain.evaluation.MIN_PRECISION", 0.99)
+    unreachable_precision_floor(monkeypatch)
     _, _, run_id = run_training(SmallCollect())
 
     assert promote_version() == 1
