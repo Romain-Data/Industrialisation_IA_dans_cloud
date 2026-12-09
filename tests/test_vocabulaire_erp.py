@@ -86,7 +86,7 @@ def test_model_of_another_data_schema_is_replaced_even_if_not_better(tmp_path, m
     monkeypatch.chdir(tmp_path)
 
     class SmallCollect(CollectDev):
-        def collect_data(self, n_rows=500, random_state=42):
+        def collect_data(self, n_rows=2000, random_state=42):
             return super().collect_data(n_rows=n_rows, random_state=random_state)
 
     # Ancien champion, entraîné sur un autre vocabulaire.

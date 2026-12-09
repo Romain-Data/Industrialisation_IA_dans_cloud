@@ -51,6 +51,7 @@ from src.training.pipeline import run_training
 from src.training.registry import (
     Champion,
     configure_mlflow,
+    decision_thresholds,
     load_champion,
     training_scores,
 )
@@ -154,7 +155,10 @@ def monitor_model_task(window_days: int = MODEL_MONITORING_WINDOW_DAYS) -> dict:
             logger.warning("Données d'entraînement du champion introuvables : pas de référence.")
             return {"status": "no_reference", "champion_version": champion.version}
 
-        result = monitor(reference_frame(training_orders, champion.model), current)
+        versions = current["model_version"].unique()
+        result = monitor(
+            reference_frame(training_orders, champion.model), current, decision_thresholds(versions)
+        )
         training_roc_auc = training_scores(result.quality)
         found = alerts(result, training_roc_auc)
         run_id = log_monitoring_run(result, champion.version, (start, end), found)

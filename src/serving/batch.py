@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.config import ARTIFACTS_DIR, DEFAULT_THRESHOLD
-from src.domain.classifier import Classifier
+from src.config import ARTIFACTS_DIR
+from src.domain.classifier import Classifier, decision_threshold
 from src.domain.features import FEATURE_COLUMNS
 from src.domain.validation import validate_order
 
@@ -14,11 +14,13 @@ PREDICTIONS_FILENAME = "batch_predictions.csv"
 
 
 def batch_predict_orders(
-    input_df: pd.DataFrame, model: Classifier, threshold: float = DEFAULT_THRESHOLD
+    input_df: pd.DataFrame, model: Classifier, threshold: float | None = None
 ) -> pd.DataFrame:
     """
-    Réalise une prédiction batch sur plusieurs commandes.
+    Réalise une prédiction batch sur plusieurs commandes (seuil du modèle par défaut).
     """
+    if threshold is None:
+        threshold = decision_threshold(model)
     validate_order(input_df)
 
     result = input_df.copy()

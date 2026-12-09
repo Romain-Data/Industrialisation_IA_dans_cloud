@@ -235,6 +235,7 @@ class SqlAlchemyOrderStore(OrderStore):
             *(getattr(OrderRecord, column) for column in FEATURE_COLUMNS),
             OrderRecord.express_eligible.label(TARGET_COLUMN),
             PredictionRecord.probability,
+            PredictionRecord.express_eligible.label("decision_eligible"),
             PredictionRecord.model_version,
             PredictionRecord.predicted_at,
         ]
