@@ -4,8 +4,9 @@ Usage (dans un conteneur qui voit le registre, par exemple l'orchestrateur) :
     python -m src.training.promote               # le challenger devient champion
     python -m src.training.promote --version 3   # rollback : la version 3 redevient champion
 
-Avant de valider, comparer les deux runs dans MLflow : le tag `guardrail_failures`
-du challenger indique quel garde-fou métier il a violé.
+Avant de valider, lire quel garde-fou métier le challenger a violé : le log « entraînement
+terminé » (Traceway, niveau WARNING) et le log du run Prefect le donnent, comme le tag
+`guardrail_failures` de son run MLflow.
 """
 
 import argparse

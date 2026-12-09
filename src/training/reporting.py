@@ -40,6 +40,8 @@ def training_summary(run_id: str, client: MlflowClient | None = None) -> dict[st
         "run_id": run_id,
         "model_version": versions[0].version if versions else None,
         "promotion_decision": run.data.tags.get("promotion_decision"),
+        # Garde-fous métier violés par un challenger (ADR-0010), sinon absent.
+        "guardrail_failures": run.data.tags.get("guardrail_failures"),
         "training_rows": run.data.params.get("training_rows"),
         **{name: run.data.metrics.get(name) for name in REPORTED_METRICS},
     }
@@ -53,10 +55,15 @@ def report_training(summary: dict[str, Any]) -> None:
             gauge.set(float(summary[name]), attributes)
     # Les attributs `extra` deviennent des attributs du log OpenTelemetry (recherche, alertes).
     extra = {key: value for key, value in summary.items() if value is not None}
-    logger.info(
-        "Entraînement terminé : version %s, décision %s.",
+    failures = summary.get("guardrail_failures")
+    # Un challenger attend une décision humaine (ADR-0010) : le motif doit se lire sans
+    # ouvrir MLflow, et le niveau WARNING le distingue d'un entraînement sans suite.
+    logger.log(
+        logging.WARNING if failures else logging.INFO,
+        "Entraînement terminé : version %s, décision %s%s.",
         summary.get("model_version"),
         summary.get("promotion_decision"),
+        f" (garde-fous violés : {failures})" if failures else "",
         extra=extra,
     )
 
