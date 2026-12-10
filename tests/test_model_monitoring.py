@@ -79,6 +79,37 @@ def test_positive_rate_comes_from_the_decisions_taken(orders, model):
     assert any("part d'éligibles" in message for message in alerts(result, {}))
 
 
+def test_prediction_side_only_reads_the_champion_predictions(orders, model):
+    """La part d'éligibles d'une ancienne version, à un autre seuil, n'alerte pas sur le
+    champion (faux positif du 2026-12-10 : 42,9 % de la version 3 contre 19 % de la 433)."""
+    reference = reference_frame(orders.iloc[:2000], model)
+    old = current_period(orders.iloc[2000:], model, version="3")
+    old[DECISION_COLUMN] = True  # l'ancienne version disait oui à tout
+    champion = current_period(orders.iloc[2000:], model, version="433")
+
+    result = monitor(reference, pd.concat([old, champion]), champion_version="433")
+
+    assert result.champion_rows == 1000
+    assert result.positive_rate_current == pytest.approx(result.positive_rate_reference, abs=0.05)
+    assert not any("part d'éligibles" in message for message in alerts(result, {}))
+    assert result.current_rows == 2000  # la dérive des données porte sur toute la période
+
+
+def test_too_few_champion_predictions_measure_no_positive_rate(orders, model):
+    reference = reference_frame(orders.iloc[:2000], model)
+    old = current_period(orders.iloc[2000:], model, version="3")
+    old[DECISION_COLUMN] = True
+    champion = current_period(orders.iloc[2000:2000 + MIN_MONITORING_ROWS - 1], model, version="433")
+
+    result = monitor(reference, pd.concat([old, champion]), champion_version="433")
+
+    assert result.positive_rate_current is None
+    assert result.positive_rate_shift is None
+    assert not result.prediction_drift
+    assert "prediction-drift" not in result.reports
+    assert not any("part d'éligibles" in message for message in alerts(result, {}))
+
+
 def test_no_alert_when_production_looks_like_training(orders, model):
     reference = reference_frame(orders.iloc[:2000], model)
     current = current_period(orders.iloc[2000:], model)
@@ -89,7 +120,7 @@ def test_no_alert_when_production_looks_like_training(orders, model):
     assert result.labeled_rows == 1000
     assert result.quality["1"]["precision"] >= MIN_PRECISION
     assert alerts(result, {"1": result.quality["1"]["roc_auc"]}) == []
-    assert {"drift", "quality-1"} <= set(result.reports)
+    assert {"drift", "prediction-drift", "quality-1"} <= set(result.reports)
     assert "<html" in result.reports["drift"].lower()
 
 

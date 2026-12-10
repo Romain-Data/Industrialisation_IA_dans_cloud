@@ -178,7 +178,9 @@ Le flow `erp-pipeline` ([ADR-0009](IndusIAdansCloud/ADR/ADR-0009%20-%20Orchestra
 
 Promotion d'un nouveau modèle ([ADR-0010](IndusIAdansCloud/ADR/ADR-0010%20-%20Garde-fous%20m%C3%A9tier%20et%20contr%C3%B4le%20humain%20de%20la%20promotion.md)) : le candidat et le champion sont notés sur le même jeu d'évaluation. Un candidat meilleur devient champion s'il respecte les garde-fous métier (précision ≥ 0,85, aucun segment dégradé, part d'éligibles stable) ; sinon il reçoit l'alias `challenger` et attend une décision humaine. Chaque version a son propre seuil de décision : le plus bas qui garde une précision d'au moins 0,85, choisi par validation croisée sur ses données d'entraînement (paramètre MLflow `decision_threshold`). Les versions plus anciennes gardent 0,5.
 
-Pour valider le challenger ou revenir à une version précédente :
+Le garde-fou violé par un challenger se lit dans le log « entraînement terminé » (Traceway, niveau WARNING, attribut `guardrail_failures`) et dans le log du run Prefect ; MLflow le garde dans le tag du même nom. L'alerte Traceway « Challenger en attente de décision » prévient qu'une décision est attendue.
+
+Pour valider le challenger ou revenir à une version précédente (en prod, dans le conteneur de l'orchestrateur) :
 
 ```bash
 python -m src.training.promote               # valider le challenger
@@ -193,7 +195,7 @@ PREFECT_API_URL=http://127.0.0.1:4200/api uv run python -m src.orchestration.ser
 Le flow `model-monitoring` ([ADR-0017](IndusIAdansCloud/ADR/ADR-0017%20-%20Monitoring%20de%20la%20performance%20du%20mod%C3%A8le%20avec%20Evidently.md)) tourne chaque jour à 6 h (UTC) et surveille le modèle en service avec [Evidently](https://github.com/evidentlyai/evidently) :
 
 - **dérive des données** : les commandes prédites ces 7 derniers jours comparées aux données d'entraînement du champion (son snapshot DuckLake, ou les données synthétiques sur lesquelles il a été entraîné) ;
-- **dérive des prédictions** : probabilité prédite et part de commandes déclarées éligibles ;
+- **dérive des prédictions** : probabilité prédite et part de commandes déclarées éligibles, sur les seules prédictions du champion (à partir de 200) ;
 - **performance réelle** : précision, rappel et ROC AUC sur les commandes dont le résultat est connu, par version du modèle, à partir de 200 résultats.
 
 Chaque exécution est archivée dans MLflow (expérience `livraison-express-monitoring`) avec ses rapports HTML, et ses indicateurs partent vers Traceway pour les alertes. Une alerte prévient un humain : elle ne déclenche aucun réentraînement.
