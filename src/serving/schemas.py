@@ -92,6 +92,21 @@ class Prediction(BaseModel):
     )
 
 
+class BatchPredictionRequest(BaseModel):
+    """Lot de commandes à prédire en un seul appel."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    orders: list[OrderFeatures] = Field(min_length=1, max_length=1000)
+
+
+class BatchPredictionResponse(BaseModel):
+    """Prédictions d'un lot, dans l'ordre des commandes envoyées."""
+
+    predictions: list[Prediction]
+    count: int
+
+
 class PredictionList(BaseModel):
     """Dernières prédictions, de la plus récente à la plus ancienne."""
 

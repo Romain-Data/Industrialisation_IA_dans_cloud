@@ -64,6 +64,8 @@ from src.serving.events import order_created_event
 from src.serving.model_loader import champion_version, load_model, load_model_card
 from src.serving.model_reloader import ModelReloader
 from src.serving.schemas import (
+    BatchPredictionRequest,
+    BatchPredictionResponse,
     ErpStreamStatus,
     ErpStreamUpdate,
     Error,
@@ -78,7 +80,7 @@ from src.serving.schemas import (
     ReadinessStatus,
     SystemHealthStatus,
 )
-from src.serving.service import compute_prediction
+from src.serving.service import compute_batch_predictions, compute_prediction
 from src.serving.system_health import (
     NOT_MONITORED,
     erp_import_state,
@@ -360,6 +362,37 @@ def create_prediction(
         return error_response(422, "validation_error", str(error))
     metrics.record_prediction(prediction)
     return prediction
+
+
+@router.post(
+    "/v1/predictions/batch",
+    tags=["predictions"],
+    operation_id="createBatchPredictions",
+    summary="Prédire un lot de commandes",
+    response_model=BatchPredictionResponse,
+    responses={422: {"model": Error}, 503: {"model": Error}},
+)
+def create_batch_predictions(
+    batch: BatchPredictionRequest, model: Classifier | None = Depends(get_model)
+) -> BatchPredictionResponse | JSONResponse:
+    """Prédit jusqu'à 1000 commandes sans les enregistrer ; une commande invalide rejette
+    tout le lot (503 sans modèle, 422 si invalide)."""
+    if model is None:
+        return error_response(503, "model_unavailable", "Le modèle n'est pas chargé.")
+
+    try:
+        predictions = compute_batch_predictions(
+            [order.order_id or new_order_id() for order in batch.orders],
+            [order.model_dump(exclude={"order_id"}) for order in batch.orders],
+            model,
+        )
+    except ValueError as error:
+        return error_response(422, "validation_error", str(error))
+    for prediction in predictions:
+        metrics.record_prediction(prediction)
+    return BatchPredictionResponse(
+        predictions=[Prediction(**item) for item in predictions], count=len(predictions)
+    )
 
 
 @router.get(

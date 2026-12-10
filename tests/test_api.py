@@ -86,6 +86,50 @@ def test_prediction_is_unavailable_without_model(client_without_model, valid_ord
     assert response.json()["error"] == "model_unavailable"
 
 
+def test_batch_predictions_keep_the_order_of_the_request(client, valid_order):
+    orders = [
+        {**valid_order, "order_id": "CMD-1"},
+        valid_order,
+        {**valid_order, "order_id": "CMD-3"},
+    ]
+
+    response = client.post("/v1/predictions/batch", json={"orders": orders})
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["count"] == 3
+    ids = [prediction["order_id"] for prediction in body["predictions"]]
+    assert ids[0] == "CMD-1"
+    assert ids[1].startswith("CMD-")
+    assert ids[2] == "CMD-3"
+    assert {prediction["probability"] for prediction in body["predictions"]} == {0.8}
+    assert {prediction["decision"] for prediction in body["predictions"]} == {"oui"}
+
+
+@pytest.mark.parametrize("size", [0, 1001])
+def test_batch_size_is_limited(client, valid_order, size):
+    response = client.post("/v1/predictions/batch", json={"orders": [valid_order] * size})
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "validation_error"
+
+
+def test_batch_with_one_invalid_order_is_rejected(client, valid_order):
+    orders = [valid_order, {**valid_order, "hour": 24}]
+
+    response = client.post("/v1/predictions/batch", json={"orders": orders})
+
+    assert response.status_code == 422
+    assert any("orders.1.hour" in detail for detail in response.json()["details"])
+
+
+def test_batch_is_unavailable_without_model(client_without_model, valid_order):
+    response = client_without_model.post("/v1/predictions/batch", json={"orders": [valid_order]})
+
+    assert response.status_code == 503
+    assert response.json()["error"] == "model_unavailable"
+
+
 @pytest.mark.parametrize(
     "path", ["/v1/predictions", "/v1/orders"]
 )

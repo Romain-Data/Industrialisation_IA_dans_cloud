@@ -79,6 +79,7 @@ Le contrat de l'API est [`openapi.yml`](openapi.yml) ; les tests vérifient que 
 | `GET` | `/v1/orders/{order_id}` | Relire une commande |
 | `PUT` | `/v1/orders/{order_id}/outcome` | Enregistrer le résultat réel d'une commande |
 | `POST` | `/v1/predictions` | Prédire immédiatement l'éligibilité d'une commande |
+| `POST` | `/v1/predictions/batch` | Prédire un lot de 1 à 1000 commandes (`{"orders": [...]}`), sans les enregistrer |
 | `GET` | `/v1/predictions/{order_id}` | Relire la prédiction d'une commande |
 | `GET` | `/v1/predictions?limit=20` | Dernières prédictions, de la plus récente à la plus ancienne |
 | `GET` | `/v1/events/predictions` | Flux temps réel des prédictions (Server-Sent Events) |
