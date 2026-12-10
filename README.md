@@ -20,6 +20,7 @@ Documentation interactive de l'API : `/docs` sur chaque environnement.
 - [Page du logisticien (temps réel)](#page-du-logisticien-temps-réel)
 - [API](#api)
 - [Démarrage rapide](#démarrage-rapide)
+- [Versions utilisées](#versions-utilisées)
 - [Entraînement du modèle](#entraînement-du-modèle)
 - [Supervision (Traceway)](#supervision-traceway)
 - [Configuration](#configuration)
@@ -36,7 +37,7 @@ Documentation interactive de l'API : `/docs` sur chaque environnement.
 Flux d'une commande :
 
 ```text
-                    POST /v1/orders                       file (en mémoire)
+                    POST /v1/orders                    file RabbitMQ (orders)
  client ──────────────────────────────────▶ API FastAPI ───────────────────▶ worker
    │                                           │                                │ prédiction
    │  GET /v1/predictions/{id}                 ▼                                ▼
@@ -50,9 +51,10 @@ Flux d'une commande :
 ```
 
 - **Commandes** : stockées dans une base transactionnelle (SQLite en dev, PostgreSQL en prod) via SQLAlchemy, schéma versionné avec Alembic.
-- **Prédictions** : calculées de façon asynchrone par un worker, ou de façon synchrone avec `POST /v1/predictions`.
+- **File** : RabbitMQ en préprod et en prod (ADR-0013). Sans `RABBITMQ_URL` (développement, tests), la file reste en mémoire, dans le processus de l'API.
+- **Prédictions** : calculées de façon asynchrone par un worker, ou de façon synchrone avec `POST /v1/predictions` (`POST /v1/predictions/batch` pour un lot).
 - **Résultat réel** : une fois la livraison faite, `PUT /v1/orders/{id}/outcome` enregistre si elle a pu partir en express. C'est la cible d'entraînement.
-- **Entraînement** : les commandes étiquetées sont figées dans un snapshot DuckLake, ce qui rend chaque entraînement reproductible. Le modèle est enregistré dans MLflow et ne devient `champion` que si son ROC AUC est meilleur que celui du champion actuel.
+- **Entraînement** : les commandes étiquetées sont figées dans un snapshot DuckLake, ce qui rend chaque entraînement reproductible. Le modèle est enregistré dans MLflow. Il est comparé au champion actuel sur le même jeu d'évaluation : s'il ne fait pas mieux en ROC AUC, il est écarté. S'il fait mieux et respecte les garde-fous métier (ADR-0010), il devient `champion` ; sinon il reçoit l'alias `challenger` et attend une décision humaine (voir [Orchestration](#orchestration-prefect)).
 
 ## Page du logisticien (temps réel)
 
@@ -110,21 +112,23 @@ Prérequis : Docker. Deux environnements, chacun dans son fichier :
 
 | Fichier | Contenu | Usage |
 |---|---|---|
-| [`docker-compose.test.yml`](docker-compose.test.yml) | Toute la chaîne construite depuis les sources : **ERP simulé** (PostgreSQL + MongoDB), notre PostgreSQL, API, serveur Prefect et orchestrateur | Tester l'ensemble sur une machine |
+| [`docker-compose.test.yml`](docker-compose.test.yml) | Toute la chaîne construite depuis les sources : **ERP simulé** (PostgreSQL + MongoDB), notre PostgreSQL, RabbitMQ, API, serveur Prefect et orchestrateur | Tester l'ensemble sur une machine |
 | [`docker-compose.prod.yml`](docker-compose.prod.yml) | Images **publiées** par la CI (`APP_VERSION`), branchées sur l'ERP de l'entreprise (`ERP_MONGO_URI`), sans simulateur ; limites de ressources, redémarrage automatique | Exploiter une version publiée |
 
 Aucun mot de passe n'est écrit dans le dépôt : ils sont obligatoires.
 
 ```bash
-export POSTGRES_PASSWORD=$(openssl rand -hex 16) ERP_POSTGRES_PASSWORD=$(openssl rand -hex 16)
+export POSTGRES_PASSWORD=$(openssl rand -hex 16) ERP_POSTGRES_PASSWORD=$(openssl rand -hex 16) \
+       RABBITMQ_PASSWORD=$(openssl rand -hex 16)
 docker compose -f docker-compose.test.yml up -d --build
 ```
 
-La stack s'amorce seule : le flow Prefect (toutes les 2 minutes en test) importe les commandes de l'ERP et entraîne le modèle, puis l'API le charge sans redémarrer (2 à 3 minutes au premier démarrage). API : http://127.0.0.1:8000/docs ; Prefect : http://127.0.0.1:4200. `docker compose -f docker-compose.test.yml down -v` arrête tout et efface les données.
+La stack s'amorce seule : le flow Prefect (toutes les 2 minutes en test) importe les commandes de l'ERP et entraîne le modèle, puis l'API le charge sans redémarrer (2 à 3 minutes au premier démarrage). API : http://127.0.0.1:8000/docs ; page du logisticien : http://127.0.0.1:8000/logisticien ; Prefect : http://127.0.0.1:4200. `docker compose -f docker-compose.test.yml down -v` arrête tout et efface les données.
 
 ```bash
-# Prod : version publiée, ERP externe, secrets fournis par l'environnement (.env non commité)
-APP_VERSION=0.2.0 POSTGRES_PASSWORD=... ERP_MONGO_URI=mongodb://... docker compose -f docker-compose.prod.yml up -d
+# Prod : version publiée, ERP externe. APP_VERSION, POSTGRES_PASSWORD, RABBITMQ_PASSWORD
+# et ERP_MONGO_URI viennent de l'environnement (fichier .env non commité, ou Coolify).
+docker compose -f docker-compose.prod.yml up -d
 ```
 
 ### En local avec uv
@@ -132,7 +136,7 @@ APP_VERSION=0.2.0 POSTGRES_PASSWORD=... ERP_MONGO_URI=mongodb://... docker compo
 Prérequis : Python 3.12 et [uv](https://docs.astral.sh/uv/).
 
 ```bash
-uv sync                                     # dépendances, dont les outils de dev
+uv sync                                     # dépendances, dont les outils de dev et Prefect
 uv run alembic upgrade head                 # schéma de la base SQLite (orders.db)
 uv run python -m src.training.pipeline      # entraînement -> mlflow.db + mlartifacts/
 uv run uvicorn src.serving.api:app --reload # API sur http://localhost:8000
@@ -142,9 +146,28 @@ Interface MLflow (runs, métriques, versions du modèle) :
 
 ```bash
 uv run mlflow ui --backend-store-uri sqlite:///mlflow.db
-# avec Docker Compose :
-PGPASSWORD=express uv run mlflow ui --backend-store-uri postgresql+psycopg://express@localhost:5433/mlflow
+# avec Docker Compose (PostgreSQL publié sur le port APP_POSTGRES_PORT, 5433 par défaut) :
+PGPASSWORD="$POSTGRES_PASSWORD" uv run mlflow ui --backend-store-uri postgresql+psycopg://express@localhost:5433/mlflow
 ```
+
+## Versions utilisées
+
+Versions de référence du projet. Les bibliothèques Python sont figées par [`uv.lock`](uv.lock) ; les services, par les images des fichiers Compose et de la CI.
+
+| Composant | Version | Source |
+|---|---|---|
+| Python | 3.12 | [`.python-version`](.python-version), image `python:3.12-slim` |
+| uv | 0.10 | image `ghcr.io/astral-sh/uv:0.10` du [`Dockerfile`](Dockerfile) |
+| FastAPI | 0.142.2 | `uv.lock` |
+| scikit-learn | 1.9.1 | `uv.lock` |
+| MLflow | 3.16.1 | `mlflow-skinny` dans l'image, `mlflow` complet (interface) en dev |
+| Prefect | 3.9.3 | groupe `orchestration` ; serveur `prefecthq/prefect:3.9.3-python3.12` |
+| Evidently | 0.7.23 | groupe `orchestration` |
+| DuckDB | 2.0.0 | `uv.lock` (snapshots DuckLake) |
+| PostgreSQL | 17 | image `postgres:17-alpine` (notre base et l'ERP simulé) |
+| RabbitMQ | 4 | image `rabbitmq:4-alpine` (Compose et CI) ; client `pika` 1.5.0 |
+| MongoDB | 8 | image `mongo:8` (ERP simulé et CI) ; client `pymongo` 4.20.0 |
+| Traceway | 2.1.16 | image `ghcr.io/tracewayapp/traceway:v2.1.16-duckdb` (essai local), CLI `traceway-write` 2.1.16 ou plus |
 
 ## Entraînement du modèle
 
@@ -304,21 +327,31 @@ python scripts/coolify_power.py on prod           # rallumer la prod
 
 Coolify ne met une nouvelle version en service que si `/health/ready` répond ; sinon l'ancienne reste en place et la CI échoue.
 
-L'image Docker ([`Dockerfile`](Dockerfile)) est construite en deux étapes avec uv, tourne avec un utilisateur non root et sert à la fois l'API (`api`, par défaut), l'entraînement (`train`), l'import de l'ERP (`etl`) et les migrations (`migrate`) ; la cible `orchestrator` ajoute Prefect pour exécuter les flows.
+L'image Docker ([`Dockerfile`](Dockerfile)) est construite en plusieurs étapes avec uv, tourne avec un utilisateur non root et sert à la fois l'API (`api`, par défaut), l'entraînement (`train`), l'import de l'ERP (`etl`) et les migrations (`migrate`) ; la cible `orchestrator` ajoute Prefect et Evidently pour exécuter les flows.
 
 ## Structure du dépôt
 
 ```text
 src/
-  domain/          règles métier : variables, nettoyage, validation
-  abstraction/     interfaces (stockage des commandes, file, snapshots, collecte)
-  infrastructure/  implémentations : SQLAlchemy, DuckLake, migrations, bootstrap
-  serving/         API FastAPI, worker, prédiction
-  training/        pipeline d'entraînement, registre MLflow
-migrations/        migrations Alembic
-tests/             tests pytest
-IndusIAdansCloud/  notes Obsidian, dont les ADR
-openapi.yml        contrat de l'API
+  domain/            règles métier : variables, nettoyage, validation, évaluation, garde-fous
+  abstraction/       interfaces (stockage des commandes, file, snapshots, collecte)
+  infrastructure/    implémentations : SQLAlchemy, DuckLake, MongoDB, RabbitMQ, OpenTelemetry, bootstrap
+  serving/           API FastAPI, worker, prédiction, flux temps réel, page du logisticien
+  training/          pipeline d'entraînement, registre MLflow, promotion, monitoring du modèle
+  etl/               import incrémental des commandes de l'ERP (MongoDB)
+  orchestration/     flows Prefect (import ERP, réentraînement, monitoring) et leur planification
+migrations/          migrations Alembic
+tests/               tests pytest
+erp_simulator/       ERP simulé du cours (PostgreSQL + MongoDB), système externe à l'application
+monitoring/traceway/ alertes, moniteurs et tableaux de bord Traceway, et leur script d'application
+scripts/             tests de fumée, déploiement et extinction / rallumage sur Coolify
+notebooks/           notebook du POC d'origine, non utilisé par l'application
+IndusIAdansCloud/    notes Obsidian : ADR et schémas
+.github/workflows/   CI/CD GitHub Actions (ci.yml)
+Dockerfile           images de l'API et de l'orchestrateur
+docker-compose.test.yml  toute la chaîne depuis les sources, ERP simulé compris
+docker-compose.prod.yml  images publiées, ERP externe
+openapi.yml          contrat de l'API
 ```
 
 ## Décisions d'architecture
