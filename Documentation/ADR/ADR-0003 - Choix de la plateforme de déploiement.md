@@ -18,7 +18,7 @@ Besoins fonctionnels côté exécution : une base PostgreSQL pour les commandes 
 Nous déployons sur le VPS avec Coolify, qui orchestre des conteneurs Docker, sans installer d'orchestrateur supplémentaire (pas de Kubernetes sur le VPS).
 
 - **Application** : une image Docker unique, construite pour `linux/amd64` à partir d'un `Dockerfile` du dépôt, contenant l'API et le code d'entraînement. Coolify l'exécute en une seule instance, avec redémarrage automatique, des limites de mémoire et de CPU, et un health check sur `/health/ready`. Le HTTPS et le routage sont assurés par le proxy de Coolify.
-- **Base de données** : un conteneur PostgreSQL dédié à ce projet, géré par Coolify, avec des bases distinctes pour les commandes et pour le registre MLflow (et, le cas échéant, pour le catalogue DuckLake). Les sauvegardes sont planifiées dans Coolify.
+- **Base de données** : un conteneur PostgreSQL dédié à ce projet, géré par Coolify, avec des bases distinctes pour les commandes et pour le registre MLflow (et, le cas échéant, pour le catalogue DuckLake). Les sauvegardes sont planifiées dans Coolify (actives depuis le 2026-12-10, voir la mise à jour en fin d'ADR).
 - **Artefacts** : un volume persistant Coolify monté dans le conteneur de l'application, pour la racine des artefacts MLflow (`MLFLOW_ARTIFACT_ROOT`).
 - **Entraînement** : une tâche ponctuelle qui lance `python -m src.training.pipeline` à partir de la même image, avec les mêmes variables d'environnement et le même volume que l'API. Elle ne tourne pas en permanence.
 - **Configuration** : toute la configuration passe par des variables d'environnement définies dans Coolify (`DATABASE_URL`, `MLFLOW_TRACKING_URI`, `MLFLOW_ARTIFACT_ROOT`).
@@ -76,6 +76,46 @@ Deux environnements sur le même VPS, chacun avec son API (et son worker), sa ba
 - **`docker-compose.test.yml`** : toute la chaîne construite depuis les sources, ERP simulé compris (repris du compose de l'ERP par `include`) ; un service `migrate` crée les bases et applique les migrations une seule fois avant l'API et l'orchestrateur, ce qui évite qu'ils le fassent en même temps.
 - **`docker-compose.prod.yml`** : images publiées (`APP_VERSION`), ERP externe (`ERP_MONGO_URI`), secrets obligatoires sans valeur par défaut, limites de ressources (API 1 Go, orchestrateur 1,5 Go, Prefect 512 Mo, PostgreSQL 256 Mo), redémarrage automatique, ports publiés seulement en local. Mesuré le 2026-11-17 avec les images 0.2.0 : environ 1 Go utilisé au total après un entraînement.
 - **Coolify** : le compose de prod décrit la cible ; son déploiement sur le VPS (serveur Prefect et orchestrateur à côté des applications existantes) est l'étape suivante.
+
+## Mise à jour (2026-12-10) : taille et optimisation des images Docker
+
+Le VPS est partagé et son disque de démarrage est lent : chaque mégaoctet d'image se télécharge à chaque déploiement et occupe le disque. Le [`Dockerfile`](../../Dockerfile) limite donc ce que contiennent les images :
+
+- **Build multi-étapes avec uv** : une étape installe les dépendances depuis `uv.lock` (`uv sync --frozen`), l'image finale ne reçoit que l'environnement virtuel. Ni uv, ni son cache, ni les outils de compilation ne sont dans l'image. Les dépendances sont installées avant le code : leur couche reste en cache tant que le lock ne change pas.
+- **Base `python:3.12-slim`** : Debian minimale, sans compilateur ni documentation.
+- **Aucune dépendance de dev** : `--no-default-groups` exclut pytest, ruff, pylint, seaborn et `mlflow` complet.
+- **`mlflow-skinny` au lieu de `mlflow`** : client du registre sans le serveur ni l'interface web, inutiles pour charger et enregistrer des modèles. `mlflow` complet reste dans le groupe dev pour l'interface locale.
+- **Image orchestrateur séparée** : la cible `orchestrator` ajoute le groupe `orchestration` (Prefect, Evidently). L'image de l'API n'embarque ni l'un ni l'autre.
+- **`.dockerignore`** : seuls `pyproject.toml`, `uv.lock`, `alembic.ini`, `migrations/`, `src/` et `docker-entrypoint.sh` servent au build ; données locales, notebooks, tests, notes et ERP simulé restent dehors.
+- **Extensions DuckDB installées au build** (`ducklake`, `postgres`) : aucun téléchargement au démarrage en prod. L'extension `sqlite`, utile seulement en dev, n'est pas embarquée.
+- **Utilisateur non root** (`app`) : le conteneur ne tourne pas en root.
+- **`apt-get upgrade` et scan Trivy** : les correctifs de sécurité Debian sont appliqués au build, et la CI refuse une image qui contient une vulnérabilité critique corrigeable.
+
+Tailles mesurées le 2026-12-10 sur GHCR (somme des couches compressées, `docker buildx imagetools inspect`, `linux/amd64`) et en local (`docker images`, taille décompressée) :
+
+| Image | 0.2.0 compressée | 0.2.0 décompressée | 0.6.1 compressée |
+|---|---|---|---|
+| API (`industrialisation_ia_dans_cloud`) | ≈ 261 Mo | 1,13 Go | ≈ 265 Mo |
+| Orchestrateur (`industrialisation_ia_dans_cloud-orchestrator`) | ≈ 300 Mo | 1,33 Go | ≈ 426 Mo |
+
+L'image de l'API reste stable. Celle de l'orchestrateur a grossi d'environ 125 Mo avec Evidently (ADR-0017) : c'est le prix de la séparation, que l'API ne paie pas. L'essentiel de la taille vient des bibliothèques scientifiques (scikit-learn, pandas, NumPy, SciPy) et de DuckDB, nécessaires à l'entraînement et à la prédiction.
+
+Ces mesures remplacent la conséquence négative « l'entraînement dans l'image de l'application alourdit l'image » : le surcoût est mesuré et contenu. Le driver `psycopg`, noté comme manquant plus haut, est depuis dans les dépendances.
+
+## Mise à jour (2026-12-10) : sauvegardes des bases
+
+Jusqu'à cette date, la phrase « les sauvegardes sont planifiées dans Coolify » décrivait une intention : aucune sauvegarde n'était configurée. Elles sont désormais actives.
+
+- **Quoi** : les conteneurs PostgreSQL de préprod et de prod, avec `pg_dumpall`, donc les trois bases de chacun (`orders`, `mlflow`, `ducklake`). Les commandes, les prédictions, le registre de modèles et le catalogue des snapshots sont ainsi couverts.
+- **Quand** : chaque jour à 2 h (UTC), par une sauvegarde planifiée Coolify. Le premier passage, le 2026-12-10, a réussi (environ 45 Mo en prod, 19 Ko en préprod).
+- **Où** : sur le disque du VPS (`/data/coolify/backups/`), compressées.
+
+Limites qui restent :
+
+- Les sauvegardes ne protègent que contre une erreur logicielle ou humaine (migration ratée, suppression). Elles sont perdues avec la machine : une copie **hors du VPS** (stockage S3 compatible déclaré dans Coolify) reste à faire.
+- Les **volumes** (artefacts MLflow, fichiers Parquet DuckLake) ne sont pas sauvegardés. Le registre sauvegardé référence donc des fichiers de modèle qui peuvent manquer après une perte du disque ; un modèle se reconstruit par réentraînement, mais pas à l'identique sans le snapshot Parquet.
+- Aucune **restauration** n'a encore été testée.
+- Projet éteint entre deux sessions (ADR-0011) : une sauvegarde planifiée pendant l'arrêt n'a pas lieu, ce qui est sans conséquence puisque rien ne change dans la base.
 
 ## Alternatives considered
 
