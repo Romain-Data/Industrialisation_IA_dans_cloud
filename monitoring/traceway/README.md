@@ -1,6 +1,6 @@
 # Alertes et moniteurs Traceway (ADR-0014)
 
-Configuration des alertes de [ADR-0014](../../IndusIAdansCloud/ADR/), appliquée par [`apply.sh`](apply.sh) avec le CLI `traceway-write` (2.1.16 ou plus).
+Configuration des alertes de [ADR-0014](../../Documentation/ADR/), appliquée par [`apply.sh`](apply.sh) avec le CLI `traceway-write` (2.1.16 ou plus).
 
 | Fichier | Rôle |
 |---|---|

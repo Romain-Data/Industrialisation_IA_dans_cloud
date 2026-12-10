@@ -14,9 +14,9 @@ wheels/
 .obsidian/
 
 # Obsidian (état local et plugins)
-IndusIAdansCloud/.obsidian/workspace.json
-IndusIAdansCloud/.obsidian/plugins/
-IndusIAdansCloud/.obsidian/community-plugins.json
+Documentation/.obsidian/workspace.json
+Documentation/.obsidian/plugins/
+Documentation/.obsidian/community-plugins.json
 
 
 *.db
@@ -31,5 +31,5 @@ ducklake_data/
 *.sqlite
 
 # Progression personnelle (quiz, scores) : locale, jamais publiée
-IndusIAdansCloud/Progression/
+Documentation/Progression/
 Bareme_Industrialisation.pdf

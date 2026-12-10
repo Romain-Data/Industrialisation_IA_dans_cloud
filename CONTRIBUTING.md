@@ -91,4 +91,4 @@ Les versions suivent [SemVer](https://semver.org/lang/fr/) : majeure pour un cha
 
 ## Décisions d'architecture (ADR)
 
-Un choix structurant (technologie, stockage, déploiement, sécurité) fait l'objet d'un ADR dans [`IndusIAdansCloud/ADR/`](IndusIAdansCloud/ADR/), à partir du modèle `model.md` : contexte, décision, justification, conséquences (y compris négatives) et alternatives écartées. Proposez l'ADR dans la même pull request que le changement, ou avant.
+Un choix structurant (technologie, stockage, déploiement, sécurité) fait l'objet d'un ADR dans [`Documentation/ADR/`](Documentation/ADR/), à partir du modèle `model.md` : contexte, décision, justification, conséquences (y compris négatives) et alternatives écartées. Proposez l'ADR dans la même pull request que le changement, ou avant.

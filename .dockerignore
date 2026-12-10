@@ -21,7 +21,7 @@ artifacts/
 **/*.ipynb
 
 # Hors application
-IndusIAdansCloud/
+Documentation/
 tests/
 openapi.yml
 README.md

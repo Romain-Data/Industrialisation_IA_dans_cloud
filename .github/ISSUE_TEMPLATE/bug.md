@@ -20,4 +20,4 @@ labels: bug
 ## Environnement
 
 - Environnement : local / preprod / prod
-- Version : <!-- tag de l'image Docker (ex. 0.7.0), ou commit en local -->
+- Version : <!-- tag de l'image Docker (ex. 1.0.0), ou commit en local -->
