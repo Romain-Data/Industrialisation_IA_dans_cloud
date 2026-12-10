@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture animée — Livraison express</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #F4F6F9;
+  --surface: #FFFFFF;
+  --surface-2: #FAFBFC;
+  --text: #1F2A37;
+  --muted: #5B6675;
+  --border: #CBD3DD;
+  --frame: #94A3B8;
+  --edge: #7A8696;
+  --edge-faint: #B9C2CE;
+  --accent: #2F6FB0;
+  --accent-soft: #EEF4FB;
+  --accent-line: #B9D1EA;
+  --visited: #8FB3D9;
+  --ml: #7C4DBC;
+  --ml-soft: #F6F2FC;
+  --ml-line: #D9CCF0;
+  --ok: #2E8B6A;
+  --ok-soft: #ECF7F2;
+  --ok-line: #B7DECD;
+  --warn: #B7791F;
+  --warn-soft: #FDF6E7;
+  --warn-line: #EBCB8B;
+  --neutral-soft: #F5F7FA;
+  --packet: #E8590C;
+  --glow: rgba(47, 111, 176, .28);
+  --shadow: 0 1px 3px rgba(31, 42, 55, .08), 0 6px 18px rgba(31, 42, 55, .06);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0F141B;
+  --surface: #171E27;
+  --surface-2: #121820;
+  --text: #E6EAF0;
+  --muted: #9AA6B5;
+  --border: #364252;
+  --frame: #4A586A;
+  --edge: #7F8C9D;
+  --edge-faint: #3A4655;
+  --accent: #6FA8E6;
+  --accent-soft: #16273A;
+  --accent-line: #2C4A6B;
+  --visited: #3F6690;
+  --ml: #B392E8;
+  --ml-soft: #231B33;
+  --ml-line: #4A3970;
+  --ok: #5CC49B;
+  --ok-soft: #12291F;
+  --ok-line: #2A5A46;
+  --warn: #E2AE5A;
+  --warn-soft: #2C2312;
+  --warn-line: #6B5226;
+  --neutral-soft: #1C2430;
+  --packet: #FF8A3D;
+  --glow: rgba(111, 168, 230, .30);
+  --shadow: 0 1px 3px rgba(0, 0, 0, .4), 0 6px 18px rgba(0, 0, 0, .3);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0F141B;
+    --surface: #171E27;
+    --surface-2: #121820;
+    --text: #E6EAF0;
+    --muted: #9AA6B5;
+    --border: #364252;
+    --frame: #4A586A;
+    --edge: #7F8C9D;
+    --edge-faint: #3A4655;
+    --accent: #6FA8E6;
+    --accent-soft: #16273A;
+    --accent-line: #2C4A6B;
+    --visited: #3F6690;
+    --ml: #B392E8;
+    --ml-soft: #231B33;
+    --ml-line: #4A3970;
+    --ok: #5CC49B;
+    --ok-soft: #12291F;
+    --ok-line: #2A5A46;
+    --warn: #E2AE5A;
+    --warn-soft: #2C2312;
+    --warn-line: #6B5226;
+    --neutral-soft: #1C2430;
+    --packet: #FF8A3D;
+    --glow: rgba(111, 168, 230, .30);
+    --shadow: 0 1px 3px rgba(0, 0, 0, .4), 0 6px 18px rgba(0, 0, 0, .3);
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+a { color: var(--accent); }
+code {
+  font: .86em/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--neutral-soft); border: 1px solid var(--border);
+  border-radius: 4px; padding: .05em .35em; overflow-wrap: anywhere;
+}
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.wrap { max-width: 1480px; margin: 0 auto; padding: 16px 20px 32px; }
+header h1 { font-size: 1.45rem; margin: 0 0 4px; }
+header p { margin: 0; color: var(--muted); max-width: 70ch; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 10px; padding: 0; list-style: none; }
+.tab {
+  border: 1px solid var(--border); background: var(--surface); border-radius: 999px;
+  padding: 6px 12px; cursor: pointer; font-size: .9rem; line-height: 1.3;
+}
+.tab:hover { border-color: var(--accent); }
+.tab[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+:root[data-theme="dark"] .tab[aria-pressed="true"] { color: #0F141B; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tab[aria-pressed="true"] { color: #0F141B; } }
+.tab .n { font-weight: 700; margin-right: 4px; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); }
+.stage { position: relative; padding: 0; grid-column: 1; grid-row: 1; }
+.controls {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 10px 12px; border-bottom: 1px solid var(--border);
+}
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 34px;
+  border: 1px solid var(--border); background: var(--surface-2); border-radius: 8px;
+  padding: 4px 10px; cursor: pointer; font-size: .9rem;
+}
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; min-width: 98px; justify-content: center; }
+:root[data-theme="dark"] .btn.primary { color: #0F141B; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .btn.primary { color: #0F141B; } }
+.btn svg { width: 14px; height: 14px; fill: currentColor; }
+.speed { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.speed button { border: 0; background: var(--surface-2); padding: 4px 9px; min-height: 32px; cursor: pointer; font-size: .85rem; }
+.speed button + button { border-left: 1px solid var(--border); }
+.speed button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.spacer { flex: 1; }
+.progress { display: flex; gap: 4px; padding: 10px 12px 0; }
+.progress button {
+  flex: 1; height: 8px; min-width: 12px; padding: 0; border: 0; border-radius: 4px;
+  background: var(--edge-faint); cursor: pointer; position: relative; overflow: hidden;
+}
+.progress button.done { background: var(--visited); }
+.progress button.current { background: var(--accent-line); }
+.progress button .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--accent); }
+.progress-label { padding: 4px 12px 0; font-size: .8rem; color: var(--muted); }
+.scroller { overflow-x: auto; overflow-y: hidden; padding: 6px 6px 8px; -webkit-overflow-scrolling: touch; }
+#diagram { display: block; width: 100%; height: auto; min-width: 720px; }
+.legend {
+  display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 10px 14px 12px; font-size: .82rem; color: var(--muted);
+}
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend svg { width: 30px; height: 10px; overflow: visible; }
+.preprod-note {
+  margin: 0 14px 14px; padding: 8px 12px; border-radius: 8px; font-size: .85rem;
+  background: var(--ok-soft); border: 1px solid var(--ok-line);
+}
+.preprod-note strong { color: var(--ok); }
+aside.narration { padding: 16px 18px; position: sticky; top: 12px; grid-column: 2; grid-row: 1 / span 2; }
+.notes { grid-column: 1; grid-row: 2; }
+.narration .kicker { font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0; }
+.narration h2 { font-size: 1.05rem; margin: 2px 0 2px; }
+.narration h3 { font-size: 1.15rem; margin: 12px 0 6px; color: var(--accent); }
+.narration .scenario-intro { color: var(--muted); font-size: .9rem; margin: 0 0 4px; }
+.narration .text p { margin: 0 0 8px; }
+.refs { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.refs li { font-size: .9rem; }
+.refs a { text-decoration: none; }
+.keys { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--border); font-size: .8rem; color: var(--muted); }
+kbd {
+  font: .78rem ui-monospace, Menlo, Consolas, monospace; border: 1px solid var(--border);
+  border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--surface-2);
+}
+/* Schéma */
+.frame { fill: var(--surface-2); stroke: var(--frame); stroke-width: 1.4; }
+.grp { fill: none; stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 5 4; }
+.grp-label, .frame-label { fill: var(--muted); font-size: 11.5px; font-weight: 600; letter-spacing: .02em; }
+.frame-label { font-size: 12.5px; fill: var(--text); }
+.edge { fill: none; stroke: var(--edge); stroke-width: 1.6; }
+.edge.dashed { stroke-dasharray: 5 4; }
+.edge.reload { stroke: var(--ml); }
+.edge.tele { stroke: var(--warn); }
+.edge.ci { stroke: var(--ok); }
+.edge.visited { stroke: var(--visited); stroke-width: 2.2; }
+.trail { fill: none; stroke: var(--accent); stroke-width: 3.4; stroke-linecap: round; opacity: 0; }
+.trail.on { opacity: 1; }
+.elabel { fill: var(--muted); font-size: 11px; }
+.node { cursor: pointer; }
+.node rect.box { fill: var(--surface); stroke: var(--border); stroke-width: 1.4; transition: stroke .25s, fill .25s; }
+.node.app rect.box { fill: var(--accent-soft); stroke: var(--accent-line); }
+.node.ml rect.box { fill: var(--ml-soft); stroke: var(--ml-line); }
+.node.obs rect.box { fill: var(--warn-soft); stroke: var(--warn-line); }
+.node.ci rect.box { fill: var(--ok-soft); stroke: var(--ok-line); }
+.node.msg rect.box { fill: var(--neutral-soft); }
+.node .t { fill: var(--text); font-size: 14.5px; font-weight: 650; }
+.node .s { fill: var(--muted); font-size: 12px; }
+.node rect.halo { fill: none; stroke: var(--accent); stroke-width: 0; opacity: 0; transition: opacity .25s; }
+.node.visited rect.box { stroke: var(--visited); stroke-width: 1.8; }
+.node.active rect.box { stroke: var(--accent); stroke-width: 2.6; }
+.node.active rect.halo { opacity: 1; stroke-width: 8; stroke: var(--glow); }
+.node:hover rect.box, .node:focus-visible rect.box { stroke: var(--accent); }
+.node:focus { outline: none; }
+.node:focus-visible rect.halo { opacity: 1; stroke-width: 4; stroke: var(--accent); }
+.packet { fill: var(--packet); stroke: var(--surface); stroke-width: 2; }
+.packet-glow { fill: var(--packet); opacity: .25; }
+/* Fiche d'un composant */
+.popover {
+  position: absolute; z-index: 5; width: min(320px, calc(100% - 16px));
+  padding: 12px 14px; background: var(--surface); border: 1px solid var(--accent-line);
+  border-radius: 10px; box-shadow: var(--shadow); font-size: .9rem;
+}
+.popover[hidden] { display: none; }
+.popover h3 { margin: 0 28px 6px 0; font-size: 1rem; }
+.popover dl { margin: 0; }
+.popover dt { font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-top: 6px; }
+.popover dd { margin: 0; }
+.popover .close {
+  position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 6px;
+  border: 1px solid transparent; background: transparent; cursor: pointer; font-size: 18px; line-height: 1;
+}
+.popover .close:hover { border-color: var(--border); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+@media (max-width: 1100px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  aside.narration { position: static; grid-column: 1; grid-row: auto; }
+  .notes, .stage { grid-column: 1; grid-row: auto; }
+}
+@media (max-width: 600px) {
+  .wrap { padding: 12px 10px 24px; }
+  header h1 { font-size: 1.2rem; }
+  #diagram { min-width: 900px; }
+  .btn .lbl { display: none; }
+  .btn.primary .lbl { display: inline; }
+  .controls { gap: 5px; padding: 8px; }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; }
+  .tab { white-space: nowrap; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Architecture animée — Livraison express</h1>
+    <p>Cette page suit le trajet de la donnée dans l'environnement de prod, scénario par scénario. Cliquez sur un composant pour voir son rôle. Schéma statique : <a href="architecture.svg">architecture.svg</a>. Décisions d'architecture : <a href="../ADR/">ADR</a>.</p>
+    <button class="btn" id="theme" type="button" style="margin-top:10px" aria-pressed="false">Thème sombre</button>
+  </header>
+
+  <nav aria-label="Scénarios">
+    <ul class="tabs" id="tabs"></ul>
+  </nav>
+
+  <div class="layout">
+    <section class="card stage" aria-label="Schéma animé">
+      <div class="controls" role="toolbar" aria-label="Contrôles de l'animation">
+        <button class="btn" id="prev" type="button" aria-label="Étape précédente"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h2v12H3zM14 2v12L6 8z"/></svg><span class="lbl">Précédente</span></button>
+        <button class="btn primary" id="play" type="button"><svg viewBox="0 0 16 16" aria-hidden="true" id="play-icon"><path d="M4 2l10 6-10 6z"/></svg><span class="lbl" id="play-label">Lecture</span></button>
+        <button class="btn" id="next" type="button" aria-label="Étape suivante"><span class="lbl">Suivante</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2h2v12h-2zM2 2v12l8-6z"/></svg></button>
+        <button class="btn" id="replay" type="button" aria-label="Rejouer le scénario"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2a6 6 0 1 1-5.66 4H.5L3.5 2.5 6.5 6H4.5A4 4 0 1 0 8 4z"/></svg><span class="lbl">Rejouer</span></button>
+        <span class="spacer"></span>
+        <div class="speed" role="group" aria-label="Vitesse">
+          <button type="button" data-speed="0.5" aria-pressed="false">0,5×</button>
+          <button type="button" data-speed="1" aria-pressed="true">1×</button>
+          <button type="button" data-speed="2" aria-pressed="false">2×</button>
+        </div>
+      </div>
+      <div class="progress" id="progress" role="group" aria-label="Étapes du scénario"></div>
+      <div class="progress-label" id="progress-label"></div>
+      <div class="scroller" id="scroller">
+        <svg id="diagram" viewBox="0 0 1280 760" role="group" aria-label="Schéma de l'architecture en prod : composants et liaisons">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--edge)"/></marker>
+            <marker id="arr-ml" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--ml)"/></marker>
+            <marker id="arr-tele" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--warn)"/></marker>
+            <marker id="arr-ci" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--ok)"/></marker>
+          </defs>
+          <g id="layer-frames"></g>
+          <g id="layer-edges"></g>
+          <g id="layer-trails"></g>
+          <g id="layer-labels"></g>
+          <g id="layer-nodes"></g>
+          <g id="layer-packet" aria-hidden="true">
+            <circle class="packet-glow" id="packet-glow" r="13" cx="-50" cy="-50"/>
+            <circle class="packet" id="packet" r="7" cx="-50" cy="-50"/>
+          </g>
+        </svg>
+      </div>
+      <div class="popover" id="popover" hidden role="dialog" aria-modal="false" aria-labelledby="pop-title">
+        <button class="close" id="pop-close" type="button" aria-label="Fermer la fiche">×</button>
+        <h3 id="pop-title"></h3>
+        <dl>
+          <dt>Rôle</dt><dd id="pop-role"></dd>
+          <dt>Technologie</dt><dd id="pop-tech"></dd>
+          <dt>Décisions</dt><dd id="pop-adr"></dd>
+        </dl>
+      </div>
+    </section>
+
+    <aside class="card narration" aria-label="Narration">
+      <p class="kicker">Scénario</p>
+      <h2 id="sc-title"></h2>
+      <p class="scenario-intro" id="sc-intro"></p>
+      <div id="live" aria-live="polite" aria-atomic="true">
+        <h3 id="st-title"></h3>
+        <div class="text" id="st-text"></div>
+        <ul class="refs" id="st-refs" aria-label="Références"></ul>
+      </div>
+      <p class="keys"><kbd>←</kbd> <kbd>→</kbd> étapes · <kbd>Espace</kbd> lecture / pause · <kbd>Échap</kbd> ferme la fiche</p>
+    </aside>
+
+    <section class="card notes" aria-label="Légende et différences en préprod">
+      <div class="legend" aria-label="Légende">
+        <span><svg viewBox="0 0 30 10" aria-hidden="true"><line x1="0" y1="5" x2="30" y2="5" style="stroke:var(--edge);stroke-width:2"/></svg>flux de données, appel</span>
+        <span><svg viewBox="0 0 30 10" aria-hidden="true"><line x1="0" y1="5" x2="30" y2="5" style="stroke:var(--ml);stroke-width:2;stroke-dasharray:5 4"/></svg>modèle (rechargement, stockage)</span>
+        <span><svg viewBox="0 0 30 10" aria-hidden="true"><line x1="0" y1="5" x2="30" y2="5" style="stroke:var(--warn);stroke-width:2;stroke-dasharray:5 4"/></svg>télémétrie, alertes</span>
+        <span><svg viewBox="0 0 30 10" aria-hidden="true"><line x1="0" y1="5" x2="30" y2="5" style="stroke:var(--ok);stroke-width:2"/></svg>CI/CD</span>
+        <span><svg viewBox="0 0 30 10" aria-hidden="true"><line x1="0" y1="5" x2="30" y2="5" style="stroke:var(--accent);stroke-width:3.4"/><circle cx="22" cy="5" r="4.5" style="fill:var(--packet)"/></svg>trajet de l'étape en cours</span>
+      </div>
+      <p class="preprod-note"><strong>En préprod</strong> (branche <code>develop</code>) : pas de Prefect, donc ni import ERP horaire ni monitoring du modèle. L'entraînement passe par la tâche planifiée Coolify <code>train</code>, lancée à la main, sur des données synthétiques. Sans ERP joignable, le flux du logisticien est refusé (503). API, worker, RabbitMQ, PostgreSQL et Traceway sont les mêmes qu'en prod.</p>
+    </section>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- Données : composants ---------- */
+  var ADR = {
+    1: "Stockage des commandes",
+    2: "Stockage des artefacts de modele",
+    3: "Choix de la plateforme de déploiement",
+    4: "Stratégie de déploiement",
+    5: "Sécurisation des entrées, sorties et accès à la donnée",
+    6: "File d'attente",
+    7: "PostgreSQL, MongoDB ou autre",
+    9: "Orchestration du réentraînement",
+    10: "Garde-fous métier et contrôle humain de la promotion",
+    12: "Conformité RGPD",
+    13: "RabbitMQ et interface temps réel du logisticien",
+    14: "Monitoring des métriques et de l'état de santé avec Traceway",
+    15: "Monitoring des traces avec Traceway",
+    16: "Monitoring des logs avec Traceway",
+    17: "Monitoring de la performance du modèle avec Evidently"
+  };
+  function adrId(n) { return "ADR-" + String(n).padStart(4, "0"); }
+  function adrHref(n) { return "../ADR/" + encodeURIComponent(adrId(n) + " - " + ADR[n] + ".md"); }
+
+  var NODES = [
+    { id: "gha", x: 16, y: 22, w: 150, h: 52, cls: "ci", t: "GitHub Actions", s: ["checks · build · Trivy"],
+      role: "CI/CD : checks à chaque push, build unique des images, scan Trivy, déploiement en préprod puis en prod.",
+      tech: "GitHub Actions, <code>.github/workflows/ci.yml<\/code>", adr: [4, 5] },
+    { id: "ghcr", x: 205, y: 22, w: 140, h: 52, cls: "ci", t: "GHCR", s: ["images Docker"],
+      role: "Registre des images. Tag <code>sha-xxxxxxx<\/code> au build, puis <code>X.Y.Z<\/code> à la promotion, sans reconstruction.",
+      tech: "GitHub Container Registry", adr: [3, 4] },
+    { id: "pre", x: 420, y: 22, w: 200, h: 52, cls: "ci", t: "Préprod", s: ["develop · sans Prefect"],
+      role: "Environnement de vérification : API, worker, RabbitMQ, PostgreSQL. Entraînement par la tâche Coolify <code>train<\/code>.",
+      tech: "Coolify, mêmes images que la prod", adr: [4, 9] },
+    { id: "cli", x: 16, y: 170, w: 150, h: 56, t: "Clients", s: ["e-commerce, logisticien"],
+      role: "Envoient les commandes, lisent les prédictions et déclarent le résultat réel.",
+      tech: "HTTPS et JSON, contrat <code>openapi.yml<\/code>", adr: [5] },
+    { id: "logi", x: 16, y: 300, w: 150, h: 56, t: "Page /logisticien", s: ["navigateur · SSE"],
+      role: "Page servie par l'API. Le logisticien y active le flux ERP et voit les commandes express en direct.",
+      tech: "HTML et JavaScript, <code>EventSource<\/code> (Server-Sent Events), <code>src/serving/static/logisticien.html<\/code>", adr: [13] },
+    { id: "hum", x: 16, y: 660, w: 150, h: 56, t: "Humain", s: ["alertes · décision"],
+      role: "Reçoit les alertes, lit les rapports, valide un challenger ou revient à une version antérieure.",
+      tech: "<code>python -m src.training.promote<\/code> dans le conteneur de l'orchestrateur", adr: [10, 17] },
+    { id: "proxy", x: 205, y: 150, w: 130, h: 222, cls: "app", t: "Proxy HTTPS", s: ["Coolify"],
+      role: "Termine le HTTPS et route vers l'API. Prefect, RabbitMQ et PostgreSQL restent sur le réseau interne.",
+      tech: "Proxy intégré à Coolify, certificats TLS", adr: [3, 5] },
+    { id: "api", x: 384, y: 160, w: 190, h: 90, cls: "app", t: "API FastAPI", s: ["Pydantic · champion", "en mémoire"],
+      role: "Valide les entrées, prédit, enregistre les commandes, relaie les prédictions en SSE. Un thread lit l'ERP quand le flux est actif ; un autre recharge le champion.",
+      tech: "FastAPI, Pydantic, uvicorn, <code>src/serving/api.py<\/code>", adr: [2, 5, 13] },
+    { id: "wk", x: 598, y: 160, w: 190, h: 90, cls: "app", t: "Worker", s: ["thread du processus", "de l'API"],
+      role: "Démarré par l'API dans le même processus : lit la file <code>orders<\/code>, prédit, écrit en base, diffuse la prédiction.",
+      tech: "<code>threading<\/code> et pika, <code>src/serving/worker.py<\/code>", adr: [6, 13] },
+    { id: "q", x: 384, y: 326, w: 190, h: 52, cls: "msg", t: "File orders", s: ["durable · persistante"],
+      role: "File des événements <code>order.created<\/code>. Un message publié avant un redémarrage est traité après.",
+      tech: "RabbitMQ 4, <code>src/infrastructure/rabbitmq.py<\/code>", adr: [13] },
+    { id: "x", x: 598, y: 326, w: 190, h: 52, cls: "msg", t: "Échange predictions", s: ["fanout"],
+      role: "Diffuse chaque <code>prediction.created<\/code> à toutes les instances de l'API, chacune par sa file exclusive.",
+      tech: "RabbitMQ 4, échange <code>fanout<\/code>", adr: [13] },
+    { id: "pg", x: 850, y: 136, w: 200, h: 126, t: "PostgreSQL", s: ["base orders : commandes,", "prédictions, erp_imports", "bases mlflow, ducklake"],
+      role: "Source de vérité : commandes, prédictions, résultats réels, journal des imports. Héberge aussi les métadonnées MLflow et le catalogue DuckLake.",
+      tech: "PostgreSQL 17, SQLAlchemy, Alembic", adr: [1, 7] },
+    { id: "ml", x: 850, y: 306, w: 200, h: 62, cls: "ml", t: "Registre MLflow", s: ["alias champion, challenger"],
+      role: "Runs, métriques et versions du modèle. <code>champion<\/code> est servi ; <code>challenger<\/code> attend une décision humaine.",
+      tech: "MLflow 3, base <code>mlflow<\/code> dans PostgreSQL (pas de serveur MLflow)", adr: [2, 10] },
+    { id: "art", x: 850, y: 384, w: 200, h: 46, cls: "ml", t: "Artefacts MLflow", s: ["volume Docker"],
+      role: "Fichiers des modèles : écrits par l'orchestrateur, lus par l'API.",
+      tech: "Volume <code>mlartifacts<\/code> partagé", adr: [2] },
+    { id: "pf", x: 384, y: 452, w: 190, h: 62, cls: "ml", t: "Serveur Prefect", s: ["planification · état", "des runs"],
+      role: "Planifie les flows et garde l'historique des runs. Interface accessible par tunnel SSH seulement.",
+      tech: "Prefect 3.9, prod uniquement", adr: [9] },
+    { id: "orch", x: 598, y: 452, w: 190, h: 62, cls: "ml", t: "Orchestrateur", s: ["erp-pipeline", "model-monitoring"],
+      role: "Exécute les flows : <code>erp-pipeline<\/code> toutes les heures, <code>model-monitoring<\/code> chaque jour à 6 h UTC.",
+      tech: "Image <code>orchestrator<\/code> (Prefect, Evidently), <code>src/orchestration/flows.py<\/code>", adr: [9, 17] },
+    { id: "ev", x: 598, y: 540, w: 190, h: 50, cls: "ml", t: "Evidently", s: ["dérive · performance"],
+      role: "Mesure la dérive des données, la dérive des prédictions et la performance réelle du modèle.",
+      tech: "Evidently 0.7, appelé par <code>src/training/monitoring.py<\/code>", adr: [17] },
+    { id: "dl", x: 850, y: 452, w: 200, h: 56, t: "DuckLake", s: ["snapshots Parquet · volume"],
+      role: "Fige les commandes étiquetées dans un snapshot versionné : chaque entraînement est reproductible.",
+      tech: "DuckDB et DuckLake : Parquet sur volume, catalogue dans PostgreSQL", adr: [1] },
+    { id: "sim", x: 850, y: 600, w: 200, h: 44, t: "Simulateur ERP", s: ["5 commandes toutes les 5 s"],
+      role: "ERP simulé du cours : un historique au premier démarrage, puis un flux continu de commandes étiquetées.",
+      tech: "<code>erp_simulator/<\/code>", adr: [7] },
+    { id: "mg", x: 850, y: 670, w: 200, h: 50, t: "MongoDB ERP", s: ["lu en lecture seule"],
+      role: "Base analytique de l'ERP. Lue par l'import horaire et par le flux du logisticien, jamais modifiée.",
+      tech: "MongoDB 8, pymongo, <code>src/infrastructure/mongo_order_repository.py<\/code>", adr: [7] },
+    { id: "tw", x: 1100, y: 60, w: 164, h: 96, cls: "obs", t: "Traceway", s: ["métriques · traces · logs", "moniteurs HTTPS", "rétention 30 jours"],
+      role: "Reçoit la télémétrie OpenTelemetry et sonde <code>/health/ready<\/code> et <code>/health/system<\/code>. Auto-hébergé, un projet par environnement.",
+      tech: "Traceway 2.1, OTLP http/protobuf, <code>src/infrastructure/telemetry.py<\/code>", adr: [14, 15, 16] },
+    { id: "al", x: 1100, y: 196, w: 164, h: 56, cls: "obs", t: "Alertes", s: ["e-mail · Telegram"],
+      role: "Règles sur l'API, la file, l'import ERP et le modèle. Elles préviennent un humain, sans action automatique.",
+      tech: "Règles Traceway, <code>monitoring/traceway/rules/<\/code>", adr: [14, 17] }
+  ];
+
+  var FRAMES = [
+    { x: 190, y: 116, w: 1084, h: 636, cls: "frame", label: "PROD · VPS NetCup (UE) · Coolify", lx: 200, ly: 133 },
+    { x: 372, y: 136, w: 428, h: 126, cls: "grp", label: "conteneur api · un seul processus", lx: 792, ly: 151, end: true },
+    { x: 372, y: 300, w: 428, h: 90, cls: "grp", label: "RabbitMQ", lx: 384, ly: 316 },
+    { x: 586, y: 430, w: 214, h: 172, cls: "grp", label: "conteneur orchestrateur", lx: 792, ly: 445, end: true },
+    { x: 838, y: 578, w: 224, h: 152, cls: "grp", label: "ERP simulé (système externe)", lx: 850, ly: 593 },
+    { x: 1090, y: 40, w: 184, h: 222, cls: "grp", label: "SUPERVISION", lx: 1100, ly: 54 }
+  ];
+
+  /* Liaisons : suite de points, du sens principal (flèche) au sens inverse. */
+  var EDGES = {
+    "gha-ghcr": { p: [[166, 48], [205, 48]], k: "ci" },
+    "ghcr-pre": { p: [[345, 48], [420, 48]], k: "ci" },
+    "ghcr-api": { p: [[275, 74], [275, 98], [420, 98], [420, 160]], k: "ci", label: ["déploiement prod", 282, 92] },
+    "cli-api": { p: [[166, 198], [384, 198]], both: true },
+    "api-logi": { p: [[384, 226], [352, 226], [352, 328], [166, 328]], both: true, label: ["SSE", 172, 344] },
+    "api-q": { p: [[450, 250], [450, 326]] },
+    "q-wk": { p: [[560, 326], [560, 290], [640, 290], [640, 250]] },
+    "wk-x": { p: [[740, 250], [740, 326]] },
+    "x-api": { p: [[680, 326], [680, 278], [520, 278], [520, 250]] },
+    "api-pg": { p: [[540, 160], [540, 118], [950, 118], [950, 136]], both: true },
+    "wk-pg": { p: [[788, 204], [850, 204]] },
+    "pg-ml": { p: [[950, 262], [950, 306]], k: "reload", dashed: true, noArrow: true },
+    "ml-art": { p: [[950, 368], [950, 384]], k: "reload", dashed: true, noArrow: true },
+    "ml-api": { p: [[1050, 337], [1076, 337], [1076, 104], [500, 104], [500, 160]], k: "reload", dashed: true, label: ["rechargement · toutes les 60 s", 760, 99] },
+    "pf-or": { p: [[574, 483], [598, 483]], k: "reload", both: true },
+    "or-dl": { p: [[788, 483], [850, 483]], both: true },
+    "or-pg": { p: [[788, 460], [820, 460], [820, 240], [850, 240]], both: true },
+    "or-ml": { p: [[788, 472], [834, 472], [834, 337], [850, 337]], k: "reload", both: true },
+    "or-mg": { p: [[788, 504], [812, 504], [812, 694], [850, 694]] },
+    "or-ev": { p: [[693, 514], [693, 540]], k: "reload", both: true },
+    "sim-mg": { p: [[950, 644], [950, 670]] },
+    "mg-api": { p: [[850, 708], [362, 708], [362, 240], [384, 240]], label: ["flux ERP · toutes les 2 s", 380, 702] },
+    "api-tw": { p: [[470, 160], [470, 84], [1100, 84]], k: "tele", dashed: true, both: true, label: ["OTLP · sondes /health", 900, 79] },
+    "or-tw": { p: [[788, 565], [1088, 565], [1088, 140], [1100, 140]], k: "tele", dashed: true, label: ["OTLP · indicateurs ml.*", 900, 559] },
+    "tw-al": { p: [[1182, 156], [1182, 196]], k: "tele" },
+    "al-hu": { p: [[1182, 252], [1182, 742], [91, 742], [91, 716]], k: "tele", dashed: true, label: ["alerte e-mail · Telegram", 600, 737] },
+    "hu-or": { p: [[166, 672], [592, 672], [592, 500], [598, 500]], label: ["promote", 180, 666] }
+  };
+
+  /* ---------- Données : scénarios ----------
+     legs : liaisons parcourues l'une après l'autre ("-id" = sens inverse). */
+  var SCENARIOS = [
+    {
+      title: "Prédiction immédiate",
+      intro: "Un client demande une prédiction et reçoit la réponse dans la même requête.",
+      steps: [
+        { t: "Requête du client", nodes: ["cli", "proxy", "api"], legs: ["cli-api"],
+          x: "<p>Le client envoie les 12 variables d'une commande à <code>POST /v1/predictions<\/code>. Le proxy HTTPS de Coolify la transmet à l'API.<\/p><p>Pour un lot de 1 à 1000 commandes : <code>POST /v1/predictions/batch<\/code>.<\/p>",
+          r: ["POST /v1/predictions", "POST /v1/predictions/batch", "openapi.yml"] },
+        { t: "Validation stricte", nodes: ["api"], legs: [],
+          x: "<p>Pydantic vérifie chaque champ, son type et ses bornes. Un champ inconnu est refusé (<code>extra=\"forbid\"<\/code>).<\/p><p>Une commande invalide reçoit un 422, avec le détail champ par champ.<\/p>",
+          r: ["src/serving/schemas.py", 5] },
+        { t: "Modèle champion en mémoire", nodes: ["api"], legs: [],
+          x: "<p>L'API a chargé au démarrage la version qui porte l'alias <code>champion<\/code>. Elle calcule la probabilité, puis applique le seuil de décision propre à cette version.<\/p><p>Sans modèle chargé : 503.<\/p>",
+          r: ["src/serving/predict.py", "src/serving/model_loader.py", 2] },
+        { t: "Réponse immédiate", nodes: ["api", "proxy", "cli"], legs: ["-cli-api"],
+          x: "<p>La réponse donne <code>probability<\/code>, <code>decision<\/code> (oui ou non), <code>model_version<\/code> et <code>latency_ms<\/code>.<\/p><p>Rien n'est enregistré en base ni publié dans RabbitMQ. Seules les métriques sont mises à jour.<\/p>",
+          r: ["src/serving/service.py", "GET /metrics"] }
+      ]
+    },
+    {
+      title: "Commande asynchrone",
+      intro: "La commande est enregistrée tout de suite ; sa prédiction est calculée en arrière-plan.",
+      steps: [
+        { t: "Envoi de la commande", nodes: ["cli", "proxy", "api"], legs: ["cli-api"],
+          x: "<p>Le client envoie la commande à <code>POST /v1/orders<\/code>. Même validation Pydantic que pour la prédiction immédiate.<\/p>",
+          r: ["POST /v1/orders", "src/serving/api.py"] },
+        { t: "Enregistrement en base", nodes: ["api", "pg"], legs: ["api-pg"],
+          x: "<p>La commande est d'abord écrite dans PostgreSQL, base <code>orders<\/code> : c'est la source de vérité.<\/p><p>Un identifiant déjà utilisé donne un 422 <code>duplicate_order<\/code>.<\/p>",
+          r: ["src/infrastructure/order_store.py", 1] },
+        { t: "Publication dans la file", nodes: ["api", "q"], legs: ["api-q"],
+          x: "<p>L'API publie l'événement <code>order.created<\/code> dans la file durable <code>orders<\/code>.<\/p><p>Le contexte de trace (<code>traceparent<\/code>) voyage dans les en-têtes AMQP.<\/p>",
+          r: ["src/infrastructure/rabbitmq.py", 13, 15] },
+        { t: "Réponse 202", nodes: ["api", "proxy", "cli"], legs: ["-cli-api"],
+          x: "<p>L'API répond <code>202 Accepted<\/code> avec l'identifiant de la commande, sans attendre la prédiction.<\/p>",
+          r: ["src/serving/api.py"] },
+        { t: "Le worker lit la file", nodes: ["q", "wk"], legs: ["q-wk"],
+          x: "<p>Le worker est un thread du processus de l'API. Il retire un message à la fois de la file et poursuit la trace de la requête.<\/p>",
+          r: ["src/serving/worker.py", 6] },
+        { t: "Prédiction enregistrée", nodes: ["wk", "pg"], legs: ["wk-pg"],
+          x: "<p>Le worker prédit avec le champion en mémoire, puis écrit la prédiction dans PostgreSQL.<\/p>",
+          r: ["src/serving/worker.py", "src/serving/service.py"] },
+        { t: "Diffusion de la prédiction", nodes: ["wk", "x"], legs: ["wk-x"],
+          x: "<p>Le worker publie <code>prediction.created<\/code> sur l'échange <code>predictions<\/code> (fanout). Les pages ouvertes la recevront en direct.<\/p>",
+          r: ["src/infrastructure/rabbitmq.py", 13] },
+        { t: "Relecture par le client", nodes: ["cli", "proxy", "api", "pg"], legs: ["cli-api", "api-pg", "-api-pg", "-cli-api"],
+          x: "<p>Le client relit la prédiction avec <code>GET /v1/predictions/{order_id}<\/code>. Tant qu'elle n'est pas calculée, l'API répond 404.<\/p>",
+          r: ["GET /v1/predictions/{order_id}"] }
+      ]
+    },
+    {
+      title: "Flux ERP temps réel du logisticien",
+      intro: "Les commandes de l'ERP arrivent sur la page du logisticien quelques secondes après leur création.",
+      steps: [
+        { t: "Prise de poste", nodes: ["logi", "proxy", "api"], legs: ["-api-logi"],
+          x: "<p>Le logisticien ouvre <code>/logisticien<\/code> et active le flux : <code>PUT /v1/erp-stream<\/code> avec <code>{\"active\": true}<\/code>.<\/p><p>La page s'abonne aussi à <code>GET /v1/events/predictions<\/code>.<\/p>",
+          r: ["PUT /v1/erp-stream", "src/serving/static/logisticien.html", 13] },
+        { t: "L'ERP répond-il ?", nodes: ["api", "mg"], legs: ["-mg-api", "mg-api"],
+          x: "<p>L'API vérifie que MongoDB répond et retient sa dernière commande. Seules les commandes arrivées après l'activation seront lues.<\/p><p>ERP injoignable : 503, flux non activé.<\/p>",
+          r: ["src/serving/erp_stream.py"] },
+        { t: "Lecture toutes les 2 s", nodes: ["sim", "mg", "api"], legs: ["sim-mg", "mg-api"],
+          x: "<p>Le simulateur ajoute des commandes à MongoDB. Un thread de l'API lit les nouvelles toutes les 2 s, en lecture seule.<\/p>",
+          r: ["ERP_STREAM_POLL_SECONDS", "src/serving/erp_stream.py", 7] },
+        { t: "Import dans PostgreSQL", nodes: ["api", "pg"], legs: ["api-pg"],
+          x: "<p>Chaque commande est nettoyée et validée comme par l'import horaire, puis enregistrée. L'import horaire la trouvera « déjà présente », sans doublon.<\/p>",
+          r: ["src/etl/erp_import.py", "validated_row"] },
+        { t: "File orders", nodes: ["api", "q"], legs: ["api-q"],
+          x: "<p>Elle suit ensuite le parcours d'une commande reçue : événement <code>order.created<\/code> dans la file, une trace par commande.<\/p>",
+          r: ["src/serving/erp_stream.py", 15] },
+        { t: "Prédiction par le worker", nodes: ["q", "wk", "pg"], legs: ["q-wk", "wk-pg"],
+          x: "<p>Le worker prédit la commande et écrit la prédiction dans PostgreSQL.<\/p>",
+          r: ["src/serving/worker.py"] },
+        { t: "Fanout predictions", nodes: ["wk", "x", "api"], legs: ["wk-x", "x-api"],
+          x: "<p>La prédiction part sur l'échange fanout <code>predictions<\/code>. Chaque instance de l'API la reçoit par sa propre file exclusive.<\/p>",
+          r: ["src/infrastructure/rabbitmq.py", 13] },
+        { t: "SSE vers la page", nodes: ["api", "proxy", "logi"], legs: ["api-logi"],
+          x: "<p>L'API pousse l'événement en Server-Sent Events. La page met en avant les commandes express et les notifie.<\/p><p>Les commandes standard sont masquées par défaut.<\/p>",
+          r: ["GET /v1/events/predictions", "src/serving/broadcaster.py"] }
+      ]
+    },
+    {
+      title: "Import ERP horaire et réentraînement",
+      intro: "Le flow Prefect erp-pipeline importe l'ERP chaque heure et réentraîne quand assez de données nouvelles sont arrivées.",
+      steps: [
+        { t: "Déclenchement horaire", nodes: ["pf", "orch"], legs: ["pf-or"],
+          x: "<p>Le serveur Prefect planifie <code>erp-pipeline<\/code> toutes les heures. L'orchestrateur exécute le run.<\/p><p>Le déploiement <code>reentrainement-force<\/code> le lance à la main.<\/p>",
+          r: ["ERP_PIPELINE_CRON", "src/orchestration/serve.py", 9] },
+        { t: "Import incrémental", nodes: ["orch", "mg"], legs: ["or-mg", "-or-mg"],
+          x: "<p>Tâche <code>import-erp<\/code> : lecture de MongoDB par lots de 1000, après la dernière commande déjà lue. Chaque commande est nettoyée puis validée.<\/p>",
+          r: ["src/etl/erp_import.py", "ERP_IMPORT_BATCH_SIZE", 7] },
+        { t: "Écriture et journal", nodes: ["orch", "pg"], legs: ["or-pg"],
+          x: "<p>Les commandes valides sont insérées sans doublon : rejouer un import ne change rien.<\/p><p>L'import est consigné dans la table <code>erp_imports<\/code> : position de reprise, compteurs, rejets.<\/p>",
+          r: ["src/etl/erp_import.py", "erp_imports"] },
+        { t: "Réentraîner ?", nodes: ["orch", "pg", "ml"], legs: ["-or-pg", "-or-ml"],
+          x: "<p>Tâche <code>decide-retraining<\/code> : oui si au moins <code>RETRAIN_MIN_NEW_ORDERS<\/code> (40 000) nouvelles commandes étiquetées depuis le dernier entraînement, lu dans MLflow.<\/p><p>Sinon le flow s'arrête là.<\/p>",
+          r: ["src/training/retraining.py", "src/orchestration/flows.py"] },
+        { t: "Snapshot DuckLake", nodes: ["orch", "pg", "dl"], legs: ["-or-pg", "or-dl"],
+          x: "<p>Les commandes étiquetées sont figées dans un nouveau snapshot DuckLake (Parquet). Son numéro rend l'entraînement reproductible.<\/p>",
+          r: ["src/infrastructure/collect_ducklake.py", 1] },
+        { t: "Entraînement et run MLflow", nodes: ["orch", "ml", "art"], legs: ["or-ml", "ml-art"],
+          x: "<p>Le run enregistre les métriques, <code>ducklake_snapshot<\/code> et <code>decision_threshold<\/code>, le seuil propre à cette version. Le modèle devient une nouvelle version du registre.<\/p>",
+          r: ["src/training/pipeline.py", "src/training/train.py", 2] },
+        { t: "Comparaison et garde-fous", nodes: ["orch", "ml"], legs: ["or-ml"],
+          x: "<p>Candidat et champion sont notés sur le même jeu d'évaluation. Pas meilleur en ROC AUC : écarté. Meilleur et conforme aux garde-fous : alias <code>champion<\/code>.<\/p><p>Meilleur mais un garde-fou violé (précision ≥ 0,85, segments, part d'éligibles) : alias <code>challenger<\/code>.<\/p>",
+          r: ["src/training/registry.py", "src/domain/evaluation.py", 10] },
+        { t: "Challenger : décision humaine", nodes: ["orch", "tw", "al", "hum"], legs: ["or-tw", "tw-al", "al-hu", "hu-or", "or-ml"],
+          x: "<p>L'alerte « Challenger en attente de décision » prévient un humain. Il lit le garde-fou violé, puis valide avec <code>python -m src.training.promote<\/code>, ou laisse le champion en place.<\/p>",
+          r: ["src/training/promote.py", "monitoring/traceway/rules/", 10] },
+        { t: "Rechargement sans redémarrage", nodes: ["ml", "art", "api"], legs: ["ml-api"],
+          x: "<p>L'API vérifie la version du champion toutes les 60 s. Si elle a changé, elle charge le nouveau modèle depuis le volume d'artefacts, sans redémarrer.<\/p><p>MLflow injoignable : le modèle en service est gardé.<\/p>",
+          r: ["MODEL_RELOAD_INTERVAL_SECONDS", "src/serving/model_reloader.py", 9] }
+      ]
+    },
+    {
+      title: "Résultat réel",
+      intro: "Une fois la livraison faite, le résultat réel devient la cible d'entraînement.",
+      steps: [
+        { t: "Livraison terminée", nodes: ["cli", "proxy", "api"], legs: ["cli-api"],
+          x: "<p>Le client déclare si la commande a pu partir en express : <code>PUT /v1/orders/{order_id}/outcome<\/code> avec <code>express_eligible<\/code>.<\/p>",
+          r: ["PUT /v1/orders/{order_id}/outcome"] },
+        { t: "Commande étiquetée", nodes: ["api", "pg", "cli"], legs: ["api-pg", "-api-pg", "-cli-api"],
+          x: "<p>L'API écrit le résultat sur la commande dans PostgreSQL, puis le confirme. Commande inconnue : 404.<\/p><p>Les commandes de l'ERP arrivent déjà étiquetées.<\/p>",
+          r: ["src/infrastructure/order_store.py", 1] },
+        { t: "Prochain snapshot", nodes: ["orch", "pg", "dl"], legs: ["-or-pg", "or-dl"],
+          x: "<p>Au prochain réentraînement, la commande entre dans le snapshot DuckLake. Elle compte aussi dans le seuil <code>RETRAIN_MIN_NEW_ORDERS<\/code>.<\/p>",
+          r: ["src/infrastructure/collect_ducklake.py"] },
+        { t: "Performance réelle", nodes: ["orch", "pg", "ev"], legs: ["-or-pg", "or-ev"],
+          x: "<p>Le flow <code>model-monitoring<\/code> compare prédiction et résultat : précision, rappel et ROC AUC par version du modèle, à partir de 200 résultats.<\/p>",
+          r: ["src/training/monitoring.py", 17] }
+      ]
+    },
+    {
+      title: "Supervision et monitoring du modèle",
+      intro: "Traceway surveille le système ; Evidently surveille le modèle. Un humain décide.",
+      steps: [
+        { t: "Télémétrie de l'API", nodes: ["api", "wk", "tw"], legs: ["api-tw"],
+          x: "<p>L'API et son worker envoient métriques, traces et logs en OpenTelemetry (OTLP http/protobuf). Une trace suit chaque commande, de la requête au worker.<\/p>",
+          r: ["src/infrastructure/telemetry.py", 14, 15, 16] },
+        { t: "Télémétrie de l'orchestrateur", nodes: ["orch", "tw"], legs: ["or-tw"],
+          x: "<p>L'orchestrateur envoie un span par flow et par tâche Prefect, ses logs, et les scores du dernier entraînement.<\/p>",
+          r: ["src/orchestration/flows.py", "src/training/reporting.py"] },
+        { t: "Moniteurs HTTPS", nodes: ["tw", "api"], legs: ["-api-tw"],
+          x: "<p>Traceway interroge <code>GET /health/ready<\/code> chaque minute : modèle, base, schéma, file, worker.<\/p><p>Et <code>GET /health/system<\/code> toutes les 5 minutes : tous les composants, <code>degraded<\/code> si l'un va mal.<\/p>",
+          r: ["monitoring/traceway/monitors/", 14] },
+        { t: "Flow model-monitoring", nodes: ["pf", "orch"], legs: ["pf-or"],
+          x: "<p>Chaque jour à 6 h UTC, Prefect lance le flow <code>model-monitoring<\/code>.<\/p>",
+          r: ["MODEL_MONITORING_CRON", "src/orchestration/flows.py", 17] },
+        { t: "Données comparées", nodes: ["orch", "pg", "dl"], legs: ["-or-pg", "-or-dl"],
+          x: "<p>Les commandes prédites ces 7 derniers jours (PostgreSQL) sont comparées aux données d'entraînement du champion, lues dans son snapshot DuckLake.<\/p>",
+          r: ["MODEL_MONITORING_WINDOW_DAYS", "src/orchestration/flows.py"] },
+        { t: "Evidently", nodes: ["orch", "ev"], legs: ["or-ev"],
+          x: "<p>Dérive des données, dérive des prédictions du champion, performance réelle par version. Les deux dernières demandent au moins 200 lignes.<\/p>",
+          r: ["src/training/monitoring.py", 17] },
+        { t: "Rapports dans MLflow", nodes: ["orch", "ml"], legs: ["or-ml"],
+          x: "<p>Les rapports HTML d'Evidently sont archivés dans l'expérience MLflow <code>livraison-express-monitoring<\/code>.<\/p>",
+          r: ["src/training/reporting.py"] },
+        { t: "Indicateurs vers Traceway", nodes: ["orch", "tw", "al"], legs: ["or-tw", "tw-al"],
+          x: "<p>Les indicateurs partent vers Traceway : <code>ml.drift.share<\/code>, <code>ml.positive_rate.shift<\/code>, <code>ml.production.*<\/code>. Des règles d'alerte les surveillent.<\/p>",
+          r: ["monitoring/traceway/rules/", 14] },
+        { t: "Alerte et décision humaine", nodes: ["al", "hum"], legs: ["al-hu"],
+          x: "<p>Une alerte part par e-mail ou Telegram. Un humain lit le rapport et décide : rollback, réentraînement forcé, ou rien.<\/p><p>Aucun réentraînement automatique.<\/p>",
+          r: ["src/training/promote.py", 17] }
+      ]
+    },
+    {
+      title: "Du commit à la prod",
+      intro: "Les images sont construites une fois, vérifiées en préprod, puis promues telles quelles en prod.",
+      steps: [
+        { t: "Checks", nodes: ["gha"], legs: [],
+          x: "<p>À chaque push et pull request : <code>ruff<\/code>, <code>pylint<\/code>, <code>pytest<\/code>, avec MongoDB et RabbitMQ de test.<\/p>",
+          r: [".github/workflows/ci.yml"] },
+        { t: "Build unique", nodes: ["gha"], legs: [],
+          x: "<p>Sur <code>develop<\/code> : les images de l'API et de l'orchestrateur sont construites une fois (<code>linux/amd64<\/code>), puis on vérifie qu'elles démarrent.<\/p>",
+          r: ["Dockerfile", 4] },
+        { t: "Trivy puis GHCR", nodes: ["gha", "ghcr"], legs: ["gha-ghcr"],
+          x: "<p>Trivy scanne les deux images. Elles sont publiées sur GHCR avec le tag <code>sha-xxxxxxx<\/code>.<\/p>",
+          r: [".github/workflows/ci.yml", 5] },
+        { t: "Préprod et tests de fumée", nodes: ["ghcr", "pre"], legs: ["ghcr-pre"],
+          x: "<p>Coolify déploie l'image en préprod. La CI attend le résultat, puis lance le parcours complet des tests de fumée.<\/p>",
+          r: ["scripts/smoke_test.py"] },
+        { t: "« Préprod vérifiée »", nodes: ["pre", "gha"], legs: [],
+          x: "<p>Le statut « Préprod vérifiée » est posé sur le commit. La pull request <code>develop<\/code> → <code>main<\/code> l'exige.<\/p>",
+          r: [".github/workflows/ci.yml", 4] },
+        { t: "Promotion des mêmes images", nodes: ["gha", "ghcr"], legs: ["gha-ghcr"],
+          x: "<p>À la fusion sur <code>main<\/code>, les images vérifiées sont retaguées <code>X.Y.Z<\/code>, sans reconstruction. La GitHub Release est créée.<\/p>",
+          r: [".github/workflows/ci.yml"] },
+        { t: "Déploiement prod", nodes: ["ghcr", "api", "orch"], legs: ["ghcr-api"],
+          x: "<p>Coolify ne met la nouvelle API en service que si <code>/health/ready<\/code> répond. La CI vérifie la santé en lecture seule, puis déploie l'orchestrateur.<\/p>",
+          r: ["scripts/coolify_deploy.py", 4] }
+      ]
+    }
+  ];
+
+  /* ---------- Construction du schéma ---------- */
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var svg = document.getElementById("diagram");
+  function el(name, attrs, parent) {
+    var e = document.createElementNS(SVGNS, name);
+    for (var k in attrs) { e.setAttribute(k, attrs[k]); }
+    if (parent) { parent.appendChild(e); }
+    return e;
+  }
+  function txt(parent, x, y, cls, s, anchor) {
+    var t = el("text", { x: x, y: y, "class": cls }, parent);
+    if (anchor) { t.setAttribute("text-anchor", anchor); }
+    t.textContent = s;
+    return t;
+  }
+
+  var layerFrames = document.getElementById("layer-frames");
+  FRAMES.forEach(function (f) {
+    el("rect", { x: f.x, y: f.y, width: f.w, height: f.h, rx: f.cls === "frame" ? 18 : 12, "class": f.cls }, layerFrames);
+    txt(layerFrames, f.lx, f.ly, f.cls === "frame" ? "frame-label" : "grp-label", f.label, f.end ? "end" : null);
+  });
+
+  var layerEdges = document.getElementById("layer-edges");
+  var layerTrails = document.getElementById("layer-trails");
+  var layerLabels = document.getElementById("layer-labels");
+  var edgeEls = {};
+  Object.keys(EDGES).forEach(function (id) {
+    var e = EDGES[id];
+    var d = e.p.map(function (pt, i) { return (i ? "L" : "M") + pt[0] + " " + pt[1]; }).join(" ");
+    var cls = "edge" + (e.k ? " " + e.k : "") + (e.dashed ? " dashed" : "");
+    var marker = e.k === "reload" ? "arr-ml" : e.k === "tele" ? "arr-tele" : e.k === "ci" ? "arr-ci" : "arr";
+    var base = el("path", { d: d, "class": cls }, layerEdges);
+    if (!e.noArrow) {
+      base.setAttribute("marker-end", "url(#" + marker + ")");
+      if (e.both) { base.setAttribute("marker-start", "url(#" + marker + ")"); }
+    }
+    var trail = el("path", { d: d, "class": "trail" }, layerTrails);
+    edgeEls[id] = { base: base, trail: trail, len: base.getTotalLength() };
+    if (e.label) { txt(layerLabels, e.label[1], e.label[2], "elabel", e.label[0]); }
+  });
+
+  var layerNodes = document.getElementById("layer-nodes");
+  var nodeEls = {};
+  var nodeById = {};
+  NODES.forEach(function (n) {
+    nodeById[n.id] = n;
+    var g = el("g", { "class": "node" + (n.cls ? " " + n.cls : ""), tabindex: "0", role: "button",
+      "aria-label": n.t + " : afficher la fiche du composant", "data-id": n.id }, layerNodes);
+    el("rect", { "class": "halo", x: n.x, y: n.y, width: n.w, height: n.h, rx: 10 }, g);
+    el("rect", { "class": "box", x: n.x, y: n.y, width: n.w, height: n.h, rx: 10 }, g);
+    var lines = n.s.length;
+    var block = 18 + lines * 15;
+    var y0 = n.y + (n.h - block) / 2 + 13;
+    var cx = n.x + n.w / 2;
+    txt(g, cx, y0, "t", n.t, "middle");
+    n.s.forEach(function (s, i) { txt(g, cx, y0 + 17 + i * 15, "s", s, "middle"); });
+    nodeEls[n.id] = g;
+  });
+
+  /* ---------- État et animation ---------- */
+  var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  var state = { sc: 0, step: 0, t: 0, playing: false, speed: 1, last: 0, raf: 0 };
+  var packet = document.getElementById("packet");
+  var glow = document.getElementById("packet-glow");
+  var PX_PER_S = 420;
+
+  function parseLeg(s) { return s.charAt(0) === "-" ? { id: s.slice(1), rev: true } : { id: s, rev: false }; }
+  function legDuration(leg) { return Math.min(2.4, Math.max(0.7, edgeEls[leg.id].len / PX_PER_S)); }
+  function plainLength(html) { return html.replace(/<[^>]+>/g, "").length; }
+
+  function stepTiming(step) {
+    var legs = step.legs.map(parseLeg);
+    var durs = legs.map(legDuration);
+    var travel = reduceMotion.matches ? 0 : durs.reduce(function (a, b) { return a + b; }, 0);
+    var dwell = 2.6 + plainLength(step.x) / 55;
+    return { legs: legs, durs: durs, travel: travel, total: travel + dwell };
+  }
+
+  var current = null;
+
+  function scenario() { return SCENARIOS[state.sc]; }
+
+  function setTrail(id, rev, progress) {
+    var e = edgeEls[id];
+    var len = e.len;
+    var p = Math.max(0, Math.min(1, progress)) * len;
+    e.trail.style.strokeDasharray = len + " " + len;
+    e.trail.style.strokeDashoffset = rev ? String(p - len) : String(len - p);
+    e.trail.classList.toggle("on", progress > 0);
+  }
+
+  function hidePacket() {
+    packet.setAttribute("cx", -50); packet.setAttribute("cy", -50);
+    glow.setAttribute("cx", -50); glow.setAttribute("cy", -50);
+  }
+
+  function render() {
+    var tm = current;
+    var t = Math.min(state.t, tm.travel);
+    var acc = 0;
+    var placed = false;
+    tm.legs.forEach(function (leg, i) {
+      var d = tm.durs[i];
+      var prog;
+      if (reduceMotion.matches) { prog = 1; }
+      else if (t >= acc + d) { prog = 1; }
+      else if (t <= acc) { prog = 0; }
+      else { prog = (t - acc) / d; }
+      setTrail(leg.id, leg.rev, prog);
+      if (!reduceMotion.matches && !placed && prog > 0 && prog < 1) {
+        var e = edgeEls[leg.id];
+        var eased = prog < 0.5 ? 2 * prog * prog : 1 - Math.pow(-2 * prog + 2, 2) / 2;
+        var pt = e.base.getPointAtLength((leg.rev ? 1 - eased : eased) * e.len);
+        packet.setAttribute("cx", pt.x); packet.setAttribute("cy", pt.y);
+        glow.setAttribute("cx", pt.x); glow.setAttribute("cy", pt.y);
+        placed = true;
+      }
+      acc += d;
+    });
+    if (!placed) {
+      var lastLeg = tm.legs[tm.legs.length - 1];
+      if (lastLeg && !reduceMotion.matches && state.t >= tm.travel) {
+        var e2 = edgeEls[lastLeg.id];
+        var end = e2.base.getPointAtLength(lastLeg.rev ? 0 : e2.len);
+        packet.setAttribute("cx", end.x); packet.setAttribute("cy", end.y);
+        glow.setAttribute("cx", end.x); glow.setAttribute("cy", end.y);
+      } else if (!lastLeg || reduceMotion.matches) {
+        hidePacket();
+      }
+    }
+    var fill = document.querySelector("#progress button.current .fill");
+    if (fill) { fill.style.width = (Math.min(1, state.t / tm.total) * 100).toFixed(1) + "%"; }
+  }
+
+  function applyHighlights() {
+    var sc = scenario();
+    var visitedEdges = {}, visitedNodes = {};
+    for (var i = 0; i < state.step; i++) {
+      sc.steps[i].legs.forEach(function (s) { visitedEdges[parseLeg(s).id] = true; });
+      sc.steps[i].nodes.forEach(function (n) { visitedNodes[n] = true; });
+    }
+    var step = sc.steps[state.step];
+    var activeEdges = {};
+    step.legs.forEach(function (s) { activeEdges[parseLeg(s).id] = true; });
+    Object.keys(edgeEls).forEach(function (id) {
+      var e = edgeEls[id];
+      e.base.classList.toggle("visited", !!visitedEdges[id] && !activeEdges[id]);
+      e.trail.classList.remove("on");
+      e.trail.style.strokeDasharray = "";
+      e.trail.style.strokeDashoffset = "";
+    });
+    var active = {};
+    step.nodes.forEach(function (n) { active[n] = true; });
+    Object.keys(nodeEls).forEach(function (id) {
+      nodeEls[id].classList.toggle("active", !!active[id]);
+      nodeEls[id].classList.toggle("visited", !!visitedNodes[id] && !active[id]);
+    });
+  }
+
+  function refHtml(r) {
+    if (typeof r === "number") {
+      return "<a href=\"" + adrHref(r) + "\"><code>" + adrId(r) + "<\/code><\/a>";
+    }
+    return "<code>" + r.replace(/&/g, "&amp;").replace(/[<]/g, "&lt;") + "<\/code>";
+  }
+
+  function renderNarration() {
+    var sc = scenario();
+    var step = sc.steps[state.step];
+    document.getElementById("sc-title").textContent = (state.sc + 1) + ". " + sc.title;
+    document.getElementById("sc-intro").textContent = sc.intro;
+    document.getElementById("st-title").textContent = "Étape " + (state.step + 1) + " / " + sc.steps.length + " — " + step.t;
+    document.getElementById("st-text").innerHTML = step.x;
+    document.getElementById("st-refs").innerHTML = step.r.map(function (r) { return "<li>" + refHtml(r) + "<\/li>"; }).join("");
+    document.getElementById("progress-label").textContent = "Étape " + (state.step + 1) + " sur " + sc.steps.length + " : " + step.t;
+    var bar = document.getElementById("progress");
+    bar.innerHTML = "";
+    sc.steps.forEach(function (s, i) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = i < state.step ? "done" : i === state.step ? "current" : "";
+      b.setAttribute("aria-label", "Étape " + (i + 1) + " : " + s.t);
+      if (i === state.step) { b.setAttribute("aria-current", "step"); }
+      b.innerHTML = "<span class=\"fill\"><\/span>";
+      b.addEventListener("click", function () { goTo(i, true); });
+      bar.appendChild(b);
+    });
+    document.getElementById("prev").disabled = state.step === 0;
+    document.getElementById("next").disabled = state.step === sc.steps.length - 1;
+  }
+
+  function scrollToActive() {
+    var scroller = document.getElementById("scroller");
+    if (scroller.scrollWidth <= scroller.clientWidth + 2) { return; }
+    var ids = scenario().steps[state.step].nodes;
+    if (!ids.length) { return; }
+    var minX = Infinity, maxX = -Infinity;
+    ids.forEach(function (id) { var n = nodeById[id]; minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x + n.w); });
+    var scale = svg.getBoundingClientRect().width / 1280;
+    var center = ((minX + maxX) / 2) * scale;
+    scroller.scrollTo({ left: Math.max(0, center - scroller.clientWidth / 2), behavior: reduceMotion.matches ? "auto" : "smooth" });
+  }
+
+  function goTo(i, animate) {
+    var sc = scenario();
+    state.step = Math.max(0, Math.min(sc.steps.length - 1, i));
+    state.t = 0;
+    current = stepTiming(sc.steps[state.step]);
+    applyHighlights();
+    renderNarration();
+    hidePacket();
+    render();
+    scrollToActive();
+    if (animate || state.playing) { startLoop(); }
+  }
+
+  function setScenario(i) {
+    state.sc = i;
+    document.querySelectorAll("#tabs .tab").forEach(function (b, k) { b.setAttribute("aria-pressed", String(k === i)); });
+    var tabList = document.getElementById("tabs"), activeTab = tabList.querySelectorAll(".tab")[i];
+    if (tabList.scrollWidth > tabList.clientWidth) { tabList.scrollLeft = activeTab.parentElement.offsetLeft - tabList.offsetLeft - 8; }
+    closePopover();
+    goTo(0, true);
+  }
+
+  function setPlaying(p) {
+    state.playing = p;
+    document.getElementById("play-label").textContent = p ? "Pause" : "Lecture";
+    document.getElementById("play").setAttribute("aria-label", p ? "Mettre en pause" : "Lancer la lecture");
+    document.getElementById("play-icon").innerHTML = p ? "<path d=\"M3 2h4v12H3zM9 2h4v12H9z\"/>" : "<path d=\"M4 2l10 6-10 6z\"/>";
+    if (p) {
+      var sc = scenario();
+      if (state.step === sc.steps.length - 1 && state.t >= current.total) { goTo(0, true); return; }
+      startLoop();
+    }
+  }
+
+  function startLoop() {
+    if (state.raf) { return; }
+    state.last = performance.now();
+    state.raf = requestAnimationFrame(tick);
+  }
+
+  function tick(now) {
+    state.raf = 0;
+    var dt = Math.min(0.1, (now - state.last) / 1000);
+    state.last = now;
+    var limit = state.playing ? current.total : current.travel;
+    if (state.t < limit) {
+      state.t = Math.min(limit, state.t + dt * state.speed);
+    }
+    render();
+    if (state.playing && state.t >= current.total) {
+      var sc = scenario();
+      if (state.step < sc.steps.length - 1) { goTo(state.step + 1, true); return; }
+      setPlaying(false);
+      return;
+    }
+    if (state.t < limit) { state.raf = requestAnimationFrame(tick); }
+  }
+
+  /* ---------- Fiche d'un composant ---------- */
+  var popover = document.getElementById("popover");
+  var lastFocus = null;
+  function openPopover(id) {
+    var n = nodeById[id];
+    document.getElementById("pop-title").textContent = n.t;
+    document.getElementById("pop-role").innerHTML = n.role;
+    document.getElementById("pop-tech").innerHTML = n.tech;
+    document.getElementById("pop-adr").innerHTML = n.adr.map(function (a) {
+      return "<a href=\"" + adrHref(a) + "\">" + adrId(a) + "<\/a> " + ADR[a];
+    }).join("<br>");
+    popover.hidden = false;
+    var stage = popover.parentElement.getBoundingClientRect();
+    var r = nodeEls[id].getBoundingClientRect();
+    var pw = popover.offsetWidth, ph = popover.offsetHeight;
+    var left = r.left - stage.left + r.width / 2 - pw / 2;
+    left = Math.max(8, Math.min(stage.width - pw - 8, left));
+    var top = r.bottom - stage.top + 8;
+    if (top + ph > stage.height - 8) { top = Math.max(8, r.top - stage.top - ph - 8); }
+    popover.style.left = left + "px";
+    popover.style.top = top + "px";
+    lastFocus = nodeEls[id];
+    document.getElementById("pop-close").focus({ preventScroll: true });
+  }
+  function closePopover() {
+    if (popover.hidden) { return; }
+    popover.hidden = true;
+    if (lastFocus) { lastFocus.focus({ preventScroll: true }); }
+  }
+  layerNodes.addEventListener("click", function (ev) {
+    var g = ev.target.closest(".node");
+    if (g) { openPopover(g.getAttribute("data-id")); }
+  });
+  layerNodes.addEventListener("keydown", function (ev) {
+    var g = ev.target.closest(".node");
+    if (g && (ev.key === "Enter" || ev.key === " ")) {
+      ev.preventDefault(); ev.stopPropagation();
+      openPopover(g.getAttribute("data-id"));
+    }
+  });
+  document.getElementById("pop-close").addEventListener("click", closePopover);
+  document.addEventListener("click", function (ev) {
+    if (!popover.hidden && !popover.contains(ev.target) && !ev.target.closest(".node")) { closePopover(); }
+  });
+
+  /* ---------- Contrôles ---------- */
+  var tabs = document.getElementById("tabs");
+  SCENARIOS.forEach(function (sc, i) {
+    var li = document.createElement("li");
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "tab";
+    b.setAttribute("aria-pressed", String(i === 0));
+    b.innerHTML = "<span class=\"n\">" + (i + 1) + "<\/span>" + sc.title;
+    b.addEventListener("click", function () { setScenario(i); });
+    li.appendChild(b); tabs.appendChild(li);
+  });
+  document.getElementById("play").addEventListener("click", function () { setPlaying(!state.playing); });
+  document.getElementById("prev").addEventListener("click", function () { goTo(state.step - 1, true); });
+  document.getElementById("next").addEventListener("click", function () { goTo(state.step + 1, true); });
+  document.getElementById("replay").addEventListener("click", function () { goTo(0, true); setPlaying(true); });
+  document.querySelectorAll(".speed button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      state.speed = parseFloat(b.getAttribute("data-speed"));
+      document.querySelectorAll(".speed button").forEach(function (o) { o.setAttribute("aria-pressed", String(o === b)); });
+    });
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.altKey || ev.ctrlKey || ev.metaKey) { return; }
+    if (ev.key === "Escape") { closePopover(); return; }
+    var tag = ev.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") { return; }
+    if (ev.key === "ArrowRight") { ev.preventDefault(); goTo(state.step + 1, true); }
+    else if (ev.key === "ArrowLeft") { ev.preventDefault(); goTo(state.step - 1, true); }
+    else if (ev.key === " " || ev.key === "Spacebar") {
+      if (tag === "BUTTON" || tag === "A") { return; }
+      ev.preventDefault(); setPlaying(!state.playing);
+    }
+  });
+
+  /* ---------- Thème ---------- */
+  var root = document.documentElement;
+  var themeBtn = document.getElementById("theme");
+  var darkMq = window.matchMedia("(prefers-color-scheme: dark)");
+  function isDark() { var t = root.getAttribute("data-theme"); return t ? t === "dark" : darkMq.matches; }
+  function syncThemeBtn() {
+    themeBtn.textContent = isDark() ? "Thème clair" : "Thème sombre";
+    themeBtn.setAttribute("aria-pressed", String(isDark()));
+  }
+  try { var saved = localStorage.getItem("archi-theme"); if (saved) { root.setAttribute("data-theme", saved); } } catch (e) { /* stockage indisponible */ }
+  var q = /[?&]theme=(light|dark)/.exec(location.search);
+  if (q) { root.setAttribute("data-theme", q[1]); }
+  themeBtn.addEventListener("click", function () {
+    var next = isDark() ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    try { localStorage.setItem("archi-theme", next); } catch (e) { /* stockage indisponible */ }
+    syncThemeBtn();
+  });
+  darkMq.addEventListener("change", syncThemeBtn);
+  syncThemeBtn();
+
+  /* Lien direct : ?scenario=3&step=5 (utile pour une démonstration). */
+  var m1 = /[?&]scenario=(\d+)/.exec(location.search);
+  var m2 = /[?&]step=(\d+)/.exec(location.search);
+  var startSc = m1 ? Math.max(0, Math.min(SCENARIOS.length - 1, parseInt(m1[1], 10) - 1)) : 0;
+  setScenario(startSc);
+  if (m2) { goTo(parseInt(m2[1], 10) - 1, true); }
+  reduceMotion.addEventListener("change", function () { goTo(state.step, true); });
+})();
+</script>
+</body>
+</html>

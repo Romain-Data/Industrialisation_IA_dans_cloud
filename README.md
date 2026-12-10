@@ -34,6 +34,8 @@ Documentation interactive de l'API : `/docs` sur chaque environnement.
 
 ![Architecture des composants (preprod et prod sur le VPS)](IndusIAdansCloud/schemas/architecture.svg)
 
+La version animée, scénario par scénario, est dans [`IndusIAdansCloud/schemas/architecture.html`](IndusIAdansCloud/schemas/architecture.html) : l'ouvrir dans un navigateur après avoir cloné ou téléchargé le dépôt (GitHub n'affiche pas les pages HTML).
+
 Flux d'une commande :
 
 ```text
