@@ -13,9 +13,18 @@ Le barème demande de prendre en compte les normes, en premier lieu le RGPD. Dan
 
 **Aucune donnée directement identifiante** : ni nom, ni adresse, ni e-mail, ni téléphone. Le contrat d'API refuse tout champ inconnu (`extra="forbid"`). Mais `order_id` permet, **chez le client**, de retrouver la commande dans l'ERP, donc la personne qui l'a passée lorsque `customer_type = individual`. Ce sont des **données pseudonymisées**, qui restent des données personnelles au sens du RGPD (considérant 26).
 
-**Autres données personnelles** :
-- adresses IP des appelants dans les journaux du proxy de Coolify et d'uvicorn. Les journaux d'accès d'uvicorn ne sont pas envoyés à la supervision (ADR-0016) ;
-- comptes GitHub des contributeurs.
+### Identification des données personnelles
+
+| Donnée | Personnelle ? | Où elle se trouve | Conservation visée | Protection |
+|---|---|---|---|---|
+| `order_id` | **Oui**, pseudonymisée : l'ERP permet de remonter à la personne | PostgreSQL, snapshots DuckLake, file RabbitMQ, journaux et traces (Traceway, Prefect), réponses de l'API et flux temps réel | 3 ans en base ; 30 jours dans Traceway | Aucun nom ni contact associé dans l'application |
+| Variables de la commande (heure, distance, montant, poids, zone, type de client…) | **Oui**, car rattachées à un `order_id` | PostgreSQL, snapshots DuckLake, file RabbitMQ | 3 ans en base ; snapshots non référencés : 1 an | Absentes des traces et des journaux envoyés à Traceway (sauf message de rejet d'une valeur invalide) |
+| Prédiction (décision, probabilité, version du modèle) et résultat réel | **Oui**, car rattachés à un `order_id` | PostgreSQL, flux temps réel ; résultat réel aussi dans les snapshots DuckLake | 3 ans | Pas d'effet significatif sur la personne (voir « Décision automatisée ») |
+| Adresse IP des appelants | **Oui** | Journaux du proxy de Coolify et d'uvicorn, sur le VPS | 6 mois au plus | Journaux d'accès non envoyés à la supervision (ADR-0016) |
+| Comptes GitHub des contributeurs | **Oui** | GitHub (États-Unis) | Gérée par GitHub | Hors des données de l'application |
+| Métriques MLflow, rapports de dérive Evidently | Non : statistiques agrégées | MLflow | Durée de vie du modèle | — |
+
+**Limite connue** : l'API et son flux temps réel n'ont **pas d'authentification** (ADR-0013). N'importe qui peut donc lire des prédictions et leur `order_id`. Sans accès à l'ERP, cet identifiant ne désigne personne, mais avec des données réelles il faudrait authentifier ces routes.
 
 **Hébergement et transferts.**
 - Le VPS (NetCup) est à **Vienne, en Autriche**, dans l'Union européenne (ADR-0011).
@@ -53,6 +62,19 @@ Nous traitons les commandes comme des **données personnelles pseudonymisées**,
 - **Transparence** : la *model card* exposée par l'API (version, métriques, date d'entraînement) documente le modèle utilisé. La politique de confidentialité de l'e-commerçant mentionne l'usage d'un modèle prédictif pour organiser les livraisons.
 - **Règlement européen sur l'IA (AI Act)** : un modèle d'aide à la logistique ne fait pas partie des usages classés « à haut risque ». Nous appliquons quand même ses bonnes pratiques : traçabilité des versions (MLflow), données d'entraînement versionnées (DuckLake), contrôle humain de la promotion (ADR-0010).
 
+### Prise en compte dans l'architecture
+
+| Principe | Traduction dans l'architecture | État |
+|---|---|---|
+| Minimisation | Schémas Pydantic `extra="forbid"` ; l'ETL ne lit que les variables du modèle (ADR-0007) | En place |
+| Pseudonymisation | Seul `order_id` relie une commande à une personne, et la table de correspondance reste dans l'ERP du client | En place |
+| Localisation dans l'UE | VPS à Vienne ; Traceway auto-hébergé (ADR-0014) | En place |
+| Minimisation de la télémétrie | Traces limitées aux identifiants ; journaux d'accès exclus (ADR-0015, ADR-0016) | En place |
+| Sécurité | Secrets hors du code, bases non exposées, HTTPS, ERP en lecture seule (ADR-0005) | En place |
+| Contrôle d'accès à l'API | Authentification des routes qui lisent ou modifient des commandes | **À faire** |
+| Limitation de la conservation | Tâche Prefect de purge des commandes, prédictions et snapshots | **À faire** |
+| Droits des personnes | Procédure d'accès et d'effacement par `order_id` | **À faire** (SQL manuel aujourd'hui) |
+
 ### Justification
 
 - **Données pseudonymisées plutôt qu'anonymes** : `order_id` permet de réidentifier la personne en croisant avec l'ERP. Considérer les données comme anonymes ferait sortir à tort le traitement du RGPD.
@@ -78,6 +100,7 @@ Nous traitons les commandes comme des **données personnelles pseudonymisées**,
 - Si le projet passait chez un fournisseur cloud non européen, il faudrait réexaminer les transferts (clauses contractuelles types, *Data Privacy Framework*).
 
 **Mesures d'atténuation**
+- Ajouter une authentification à l'API avant de traiter des données réelles.
 - Ajouter une tâche Prefect de purge (commandes et prédictions de plus de 3 ans, snapshots expirés non référencés). Elle sera tracée dans une future mise à jour de cet ADR.
 - Régler la rotation des journaux du proxy et des conteneurs dans Coolify (6 mois au plus).
 - Écrire une courte procédure (requêtes SQL par `order_id`) pour les demandes d'accès et d'effacement.
