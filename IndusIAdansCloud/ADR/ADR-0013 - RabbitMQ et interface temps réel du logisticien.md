@@ -74,7 +74,7 @@ Le logisticien **prend son poste en activant le flux**. Il est notifié de chaqu
 - Flux coupé, les commandes de l'ERP n'arrivent qu'à l'import horaire, sans prédiction en temps réel ni notification.
 - Le flux n'existe qu'en prod : la préprod n'a pas d'ERP.
 - L'ERP simulé produit en continu tant qu'il tourne (5 commandes toutes les 5 s, environ 3 600 par heure), même flux coupé : il faut l'éteindre entre deux sessions (`scripts/coolify_power.py`).
-- Le flux SSE et la page sont **publics**, sans authentification. Ils n'exposent que des prédictions, sans donnée personnelle (ADR-0012), mais n'importe qui peut les voir.
+- Le flux SSE et la page sont **publics**, sans authentification. Ils n'exposent que des prédictions, sans donnée directement identifiante, mais avec leur `order_id`, qui est une donnée pseudonymisée (ADR-0012). N'importe qui peut les voir.
 - N'importe qui peut activer ou couper le flux (pas d'authentification) ; acceptable pour la formation. L'état « traitée » d'une commande est perdu au rechargement de la page.
 
 **Neutres**
