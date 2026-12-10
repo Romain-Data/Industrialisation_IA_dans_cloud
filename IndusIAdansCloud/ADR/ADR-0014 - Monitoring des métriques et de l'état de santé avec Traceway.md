@@ -84,7 +84,8 @@ Envoyées sur Telegram (un bot dédié), ou par e-mail si le serveur dispose d'u
 | File engorgée | `orders.queue.depth` > 100 pendant 5 min (minimum de la période : un pic isolé ne suffit pas) |
 | Worker en échec | `worker.errors` augmente de plus de 10 en 5 min |
 | Prédiction asynchrone lente | durée de la tâche `worker.handle_order` > 500 ms sur 10 min |
-| Pipeline ERP en échec | au moins une exécution de `erp-pipeline` en échec sur 2 h |
+| Pipeline ERP en échec | au moins une exécution de `erp-pipeline` en échec sur 2 h (seuil de 1 % : Traceway alerte quand le taux *atteint* le seuil, et 0 % alertait sans aucun échec) |
+| Monitoring du modèle en échec | au moins une exécution de `model-monitoring` en échec sur 26 h (une exécution par jour, ADR-0017) |
 | Plus aucune donnée | aucune métrique reçue pendant 30 min |
 
 `POST /v1/orders` ne fait que déposer la commande dans la file : la lenteur d'une prédiction se voit sur la tâche `worker.handle_order`. L'échec du pipeline ERP alerte dès le premier import raté, sans attendre que `/health/system` juge l'import trop ancien. Et si l'export vers Traceway s'arrête, aucune autre règle ne se déclenche : l'alerte « plus aucune donnée » couvre ce cas.
