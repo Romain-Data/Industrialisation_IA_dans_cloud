@@ -1,0 +1,1 @@
+{"name": "Monitoring du modèle en échec", "ruleType": "task_failure_rate", "config": {"taskName": "model-monitoring", "thresholdPercent": 1, "lookbackMinutes": 1560, "minExecutions": 1}, "severity": "warning", "cooldownMinutes": 1440}

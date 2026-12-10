@@ -183,7 +183,10 @@ def test_access_logs_with_ip_addresses_are_not_exported(logger_name, exported):
 def test_training_summary_reads_mlflow_and_report_logs_it(caplog):
     run = SimpleNamespace(
         data=SimpleNamespace(
-            tags={"promotion_decision": "challenger"},
+            tags={
+                "promotion_decision": "challenger",
+                "guardrail_failures": "part d'éligibles décalée de -21.0%",
+            },
             params={"training_rows": "1200"},
             metrics={"roc_auc": 0.91, "precision": 0.87, "recall": 0.8},
         )
@@ -203,6 +206,22 @@ def test_training_summary_reads_mlflow_and_report_logs_it(caplog):
     assert record.promotion_decision == "challenger"
     assert record.roc_auc == 0.91
     assert "version 7" in record.getMessage()
+    # Le motif du challenger se lit dans le log, sans accès à MLflow (ADR-0010).
+    assert record.levelno == logging.WARNING
+    assert record.guardrail_failures == "part d'éligibles décalée de -21.0%"
+    assert "part d'éligibles décalée de -21.0%" in record.getMessage()
+
+
+def test_training_report_without_guardrail_failure_stays_informative(caplog):
+    summary = {"model_version": "8", "promotion_decision": "champion", "roc_auc": 0.9}
+
+    with caplog.at_level(logging.INFO, logger="src.training.reporting"):
+        report_training(summary)
+
+    record = caplog.records[-1]
+    assert record.levelno == logging.INFO
+    assert not hasattr(record, "guardrail_failures")
+    assert record.getMessage() == "Entraînement terminé : version 8, décision champion."
 
 
 def test_requests_are_traced_but_health_probes_are_not(spans, client, valid_order):

@@ -136,6 +136,17 @@ Le candidat respecte tous les garde-fous face à la version 3 : précision, segm
 
 **Correction liée.** Les prédictions enregistraient la version du contrat de l'API (`2.0.0`) au lieu de la version du modèle dans le registre. La qualité réelle « par version » du monitoring ne correspondait donc à aucune version. L'API charge désormais le champion par son numéro de version et enregistre ce numéro avec chaque prédiction.
 
+## Mise à jour (2026-12-09) : première promotion humaine, et un motif lisible sans MLflow
+
+**En prod, le candidat est resté challenger.** Le premier réentraînement avec un seuil par version (version 433, seuil 0,836) a respecté le garde-fou de précision : 0,859, avec un rappel de 0,48. Il a pourtant été bloqué par le garde-fou de la part d'éligibles : **−21 points**. La simulation ci-dessus prévoyait +3,1 points, parce qu'elle supposait une version 3 prudente (15 % de « oui »). La version 3 réellement en service disait « oui » à environ 41 % des commandes, pour une précision réelle de 0,68 (monitoring quotidien, ADR-0017).
+
+Le garde-fou a joué son rôle : diviser par deux le volume express est un changement métier, pas un détail technique. La version 433 a été validée par décision humaine le 2026-12-09 (`python -m src.training.promote`). Tant que la version 3 restait champion, tous les candidats suivants auraient été bloqués pour le même motif.
+
+**Un motif lisible sans accès à MLflow.** Lire le tag `guardrail_failures` demandait un accès à la base MLflow sur le serveur. Le résumé d'entraînement (`src/training/reporting.py`) le reprend désormais :
+
+- dans le log « entraînement terminé » envoyé à Traceway, au niveau WARNING, avec l'attribut `guardrail_failures` ;
+- dans le log du run Prefect et sur la trace `train`.
+
 ## Links
 
 - Related ADRs : [[ADR-0002 - Stockage des artefacts de modele]], [[ADR-0009 - Orchestration du réentraînement]], [[ADR-0003 - Choix de la plateforme de déploiement]], [[ADR-0016 - Monitoring des logs avec Traceway]], [[ADR-0017 - Monitoring de la performance du modèle avec Evidently]]

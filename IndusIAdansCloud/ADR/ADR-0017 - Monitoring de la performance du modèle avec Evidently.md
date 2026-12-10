@@ -48,7 +48,8 @@ Si moins de `MIN_MONITORING_ROWS = 200` commandes ont une réponse connue sur la
 | `ml.production.roc_auc` | qualité réelle sur 7 jours | — (suivi) |
 | `ml.production.roc_auc_drop` | score d'entraînement de la version moins son score réel | > 0,05 |
 | `ml.drift.share` | part des variables en dérive | ≥ 0,5 (dérive du jeu de données au sens d'Evidently) |
-| `ml.positive_rate.shift` | écart de la part d'éligibles avec l'entraînement | > 0,05, le seuil `MAX_POSITIVE_RATE_SHIFT` de l'ADR-0010 |
+| `ml.positive_rate.shift` | écart de la part d'éligibles du champion avec son entraînement, sur ses seules prédictions (au moins 200) | > 0,05, le seuil `MAX_POSITIVE_RATE_SHIFT` de l'ADR-0010 |
+| `ml.training.awaiting_decision` | 1 si le dernier candidat est un challenger (ADR-0010) | ≥ 1 : une décision humaine est attendue |
 | `ml.training.roc_auc`, `ml.training.precision` | dernier entraînement (ADR-0016) | — (suivi seulement) |
 
 **Une alerte prévient un humain. Elle ne déclenche pas de réentraînement automatique.** Le réentraînement reste fondé sur le volume de nouvelles données (ADR-0009). En cas d'alerte, l'humain lit le rapport Evidently dans MLflow, puis décide : lancer `reentrainement-force`, faire un rollback (ADR-0010) ou attendre.
@@ -100,6 +101,23 @@ Si moins de `MIN_MONITORING_ROWS = 200` commandes ont une réponse connue sur la
 - **Calculs maison (pandas, scipy) seulement envoyés à Traceway** : aucune dépendance, mais il faudrait réécrire les tests de dérive et les rapports ; écarté.
 - **Plateformes SaaS** (Arize, Fiddler) : complètes, mais payantes et les données sortent du VPS (ADR-0012) ; écartées.
 - **Réentraîner automatiquement en cas de dérive** : réactif, mais risqué si la dérive vient d'une erreur de données ; écarté au profit d'une alerte.
+
+## Mise à jour (2026-12-10) : la dérive des prédictions ne lit que le champion
+
+**Constat.** Le 2026-12-10, le monitoring a alerté : « part d'éligibles : 42,9 % contre 19,0 % à l'entraînement ». C'était un faux positif. Les 70 prédictions de la semaine venaient presque toutes de la version 3 (seuil 0,5, environ 41 % de « oui »), alors que la référence était celle de la version 433, devenue champion la veille (seuil 0,836, 19 % de « oui »). Une version qui décide à un autre seuil ne se compare pas à la référence d'une autre.
+
+**Décision.**
+
+- La dérive des prédictions (probabilité) et la part d'éligibles ne portent plus que sur les prédictions du champion, et seulement à partir de 200 (`MIN_MONITORING_ROWS`). En dessous, elles ne sont pas mesurées : pas de métrique, pas d'alerte.
+- La dérive des données reste mesurée sur toute la période : les variables ne dépendent d'aucun modèle.
+- La qualité réelle était déjà calculée par version, à son propre seuil.
+
+**Limite assumée de l'exercice.** Les prédictions n'existent que quand une commande passe par l'API, c'est-à-dire quand on utilise la page logisticien. Les commandes du simulateur ERP vont directement dans l'historique, sans prédiction. Le monitoring a donc rarement assez de prédictions pour mesurer la qualité réelle ou la dérive des prédictions. Nous ne compensons pas cette limite du contexte simulé, par exemple en faisant prédire chaque commande importée. Dans un système réel, chaque commande passerait par l'API.
+
+**Alertes ajoutées.**
+
+- « Challenger en attente de décision » : la jauge `ml.training.awaiting_decision` vaut 1 quand un candidat est bloqué par un garde-fou. Traceway n'alerte pas sur un log, d'où cette métrique.
+- « Monitoring du modèle en échec » : un échec du flow quotidien ne restait visible que dans Prefect (ADR-0014).
 
 ## Links
 

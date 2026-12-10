@@ -5,7 +5,8 @@ aux données d'entraînement du champion :
 
 1. **dérive des données** : les 12 variables du modèle ont-elles changé ?
 2. **dérive des prédictions** : la probabilité prédite et la part de commandes déclarées
-   éligibles ont-elles changé ?
+   éligibles ont-elles changé ? Mesurée sur les seules prédictions du champion : celles
+   d'une autre version, à un autre seuil, ne se comparent pas à sa référence.
 3. **performance réelle** : sur les commandes dont on connaît maintenant le résultat, le
    modèle a-t-il eu raison ? Calculée par version du modèle, à partir de
    `MIN_MONITORING_ROWS` réponses connues.
@@ -65,14 +66,18 @@ class MonitoringResult:  # pylint: disable=too-many-instance-attributes
     drifted_columns: list[str]
     prediction_drift: bool
     positive_rate_reference: float
-    positive_rate_current: float
+    # None sous MIN_MONITORING_ROWS prédictions du champion : trop peu pour conclure.
+    positive_rate_current: float | None
+    champion_rows: int = 0
     # Qualité réelle par version du modèle : precision, recall, roc_auc, rows.
     quality: dict[str, dict[str, float]] = field(default_factory=dict)
     reports: dict[str, str] = field(default_factory=dict)
 
     @property
-    def positive_rate_shift(self) -> float:
+    def positive_rate_shift(self) -> float | None:
         """Écart de la part de commandes déclarées éligibles avec l'entraînement."""
+        if self.positive_rate_current is None:
+            return None
         return self.positive_rate_current - self.positive_rate_reference
 
 
@@ -86,15 +91,28 @@ def reference_frame(training_orders: pd.DataFrame, champion: Classifier) -> pd.D
 
 
 def monitor(
-    reference: pd.DataFrame, current: pd.DataFrame, thresholds: dict[str, float] | None = None
+    reference: pd.DataFrame,
+    current: pd.DataFrame,
+    thresholds: dict[str, float] | None = None,
+    champion_version: str | None = None,
 ) -> MonitoringResult:
     """Compare la période courante (`predicted_orders_since`) à la référence.
 
     `thresholds` : seuil de décision de chaque version (0,5 pour une version absente),
     pour mesurer sa précision et son rappel réels avec les décisions qu'elle a prises.
+    `champion_version` : seules ses prédictions servent à la dérive des prédictions et à
+    la part d'éligibles (toutes si None). La dérive des données, elle, ne dépend d'aucun
+    modèle : elle porte sur toute la période.
     """
     labeled = current[current[TARGET_COLUMN].notna()]
-    evidently = run_evidently(reference, current, labeled, thresholds or {})
+    predicted = (
+        current if champion_version is None
+        else current[current["model_version"].astype(str) == str(champion_version)]
+    )
+    enough = len(predicted) >= MIN_MONITORING_ROWS
+    evidently = run_evidently(
+        reference, current, labeled, thresholds or {}, predicted if enough else None
+    )
     return MonitoringResult(
         current_rows=len(current),
         labeled_rows=len(labeled),
@@ -103,7 +121,8 @@ def monitor(
         drifted_columns=evidently.drifted_columns,
         prediction_drift=evidently.prediction_drift,
         positive_rate_reference=_positive_rate(reference),
-        positive_rate_current=_positive_rate(current),
+        positive_rate_current=_positive_rate(predicted) if enough else None,
+        champion_rows=len(predicted),
         quality=evidently.quality,
         reports=evidently.reports,
     )
@@ -117,7 +136,8 @@ def alerts(result: MonitoringResult, training_roc_auc: dict[str, float]) -> list
             f"dérive des données : {result.drift_share:.0%} des variables "
             f"({', '.join(result.drifted_columns)})"
         )
-    if abs(result.positive_rate_shift) > MAX_POSITIVE_RATE_SHIFT:
+    shift = result.positive_rate_shift
+    if shift is not None and abs(shift) > MAX_POSITIVE_RATE_SHIFT:
         messages.append(
             f"part d'éligibles : {result.positive_rate_current:.1%} contre "
             f"{result.positive_rate_reference:.1%} à l'entraînement"
@@ -150,7 +170,8 @@ class EvidentlyOutput:
     drifted_columns: list[str]
     prediction_drift: bool
     quality: dict[str, dict[str, float]]
-    # Rapports HTML : `drift`, puis `quality-<version>` par version assez représentée.
+    # Rapports HTML : `drift`, `prediction-drift` (assez de prédictions du champion),
+    # puis `quality-<version>` par version assez représentée.
     reports: dict[str, str]
 
 
@@ -159,15 +180,21 @@ def run_evidently(
     current: pd.DataFrame,
     labeled: pd.DataFrame,
     thresholds: dict[str, float],
+    predicted: pd.DataFrame | None = None,
 ) -> EvidentlyOutput:
     """Seul appel à Evidently : dérive des données et des prédictions, qualité réelle.
 
-    Evidently est importé dans les deux fonctions qui suivent : après DO_NOT_TRACK, et
-    seulement par l'orchestrateur (il n'est pas dans l'image de l'API).
+    `predicted` : prédictions du champion pour la dérive des prédictions (None : trop peu,
+    elle n'est pas mesurée). Evidently est importé dans les fonctions qui suivent : après
+    DO_NOT_TRACK, et seulement par l'orchestrateur (il n'est pas dans l'image de l'API).
     """
-    drift_share, drifted, prediction_drift, drift_html = _drift_report(reference, current)
-    output = EvidentlyOutput(drift_share, drifted, prediction_drift, quality={},
+    drift_share, drifted, drift_html = _drift_report(reference, current)
+    output = EvidentlyOutput(drift_share, drifted, prediction_drift=False, quality={},
                              reports={"drift": drift_html})
+    if predicted is not None:
+        output.prediction_drift, output.reports["prediction-drift"] = (
+            _prediction_drift_report(reference, predicted)
+        )
     for version, rows in labeled.groupby("model_version"):
         if len(rows) >= MIN_MONITORING_ROWS and rows[TARGET_COLUMN].nunique() == 2:
             threshold = thresholds.get(str(version), DEFAULT_THRESHOLD)
@@ -179,21 +206,33 @@ def run_evidently(
 
 def _drift_report(
     reference: pd.DataFrame, current: pd.DataFrame
-) -> tuple[float, list[str], bool, str]:
+) -> tuple[float, list[str], str]:
+    # pylint: disable=import-outside-toplevel
+    from evidently import DataDefinition, Dataset, Report
+    from evidently.presets import DataDriftPreset
+
+    definition = DataDefinition(numerical_columns=NUMERIC_FEATURES,
+                                categorical_columns=CATEGORICAL_FEATURES)
+    snapshot = Report([DataDriftPreset(columns=FEATURE_COLUMNS)]).run(
+        Dataset.from_pandas(current[FEATURE_COLUMNS], data_definition=definition),
+        Dataset.from_pandas(reference[FEATURE_COLUMNS], data_definition=definition),
+    )
+    share, drifted, _ = _read_drift(snapshot.dict()["metrics"])
+    return share, drifted, snapshot.get_html_str(as_iframe=False)
+
+
+def _prediction_drift_report(reference: pd.DataFrame, predicted: pd.DataFrame) -> tuple[bool, str]:
     # pylint: disable=import-outside-toplevel
     from evidently import DataDefinition, Dataset, Report
     from evidently.metrics import ValueDrift
-    from evidently.presets import DataDriftPreset
 
-    columns = [*FEATURE_COLUMNS, PROBABILITY_COLUMN]
-    definition = DataDefinition(numerical_columns=[*NUMERIC_FEATURES, PROBABILITY_COLUMN],
-                                categorical_columns=CATEGORICAL_FEATURES)
-    report = Report([
-        DataDriftPreset(columns=FEATURE_COLUMNS), ValueDrift(column=PROBABILITY_COLUMN)
-    ])
-    snapshot = report.run(Dataset.from_pandas(current[columns], data_definition=definition),
-                          Dataset.from_pandas(reference[columns], data_definition=definition))
-    return *_read_drift(snapshot.dict()["metrics"]), snapshot.get_html_str(as_iframe=False)
+    definition = DataDefinition(numerical_columns=[PROBABILITY_COLUMN])
+    snapshot = Report([ValueDrift(column=PROBABILITY_COLUMN)]).run(
+        Dataset.from_pandas(predicted[[PROBABILITY_COLUMN]], data_definition=definition),
+        Dataset.from_pandas(reference[[PROBABILITY_COLUMN]], data_definition=definition),
+    )
+    _, _, drift = _read_drift(snapshot.dict()["metrics"])
+    return drift, snapshot.get_html_str(as_iframe=False)
 
 
 def _quality_report(rows: pd.DataFrame, threshold: float) -> tuple[dict[str, float], str]:

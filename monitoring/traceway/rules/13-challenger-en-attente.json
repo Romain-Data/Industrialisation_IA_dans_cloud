@@ -1,0 +1,1 @@
+{"name": "Challenger en attente de décision", "ruleType": "metric_threshold", "config": {"metricName": "ml.training.awaiting_decision", "aggregation": "max", "operator": "gte", "thresholdValue": 1, "lookbackMinutes": 120}, "severity": "warning", "cooldownMinutes": 1440}
