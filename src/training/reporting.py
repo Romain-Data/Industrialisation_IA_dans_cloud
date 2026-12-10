@@ -29,6 +29,14 @@ _gauges = {
 }
 
 
+# 1 quand le dernier entraînement attend une décision humaine (challenger, ADR-0010) :
+# Traceway n'alerte pas sur un log, mais sur une métrique.
+_awaiting_decision = _meter.create_gauge(
+    "ml.training.awaiting_decision",
+    description="1 si le dernier candidat attend une décision humaine (challenger)",
+)
+
+
 def training_summary(run_id: str, client: MlflowClient | None = None) -> dict[str, Any]:
     """Lit dans MLflow les scores, la version enregistrée et la décision de promotion d'un run."""
     client = client or MlflowClient()
@@ -56,6 +64,7 @@ def report_training(summary: dict[str, Any]) -> None:
     # Les attributs `extra` deviennent des attributs du log OpenTelemetry (recherche, alertes).
     extra = {key: value for key, value in summary.items() if value is not None}
     failures = summary.get("guardrail_failures")
+    _awaiting_decision.set(1 if failures else 0, attributes)
     # Un challenger attend une décision humaine (ADR-0010) : le motif doit se lire sans
     # ouvrir MLflow, et le niveau WARNING le distingue d'un entraînement sans suite.
     logger.log(
@@ -93,7 +102,8 @@ def report_monitoring(
     """Envoie les indicateurs du monitoring à Traceway : jauges et log structuré."""
     champion = {"model_version": champion_version}
     _drift_share.set(result.drift_share, champion)
-    _positive_rate_shift.set(abs(result.positive_rate_shift), champion)
+    if result.positive_rate_shift is not None:
+        _positive_rate_shift.set(abs(result.positive_rate_shift), champion)
     for version, scores in result.quality.items():
         attributes = {"model_version": version}
         for name in ("precision", "recall", "roc_auc"):
@@ -108,10 +118,12 @@ def report_monitoring(
         "drift_share": result.drift_share,
         "drifted_columns": ", ".join(result.drifted_columns),
         "positive_rate_shift": result.positive_rate_shift,
+        "champion_rows": result.champion_rows,
         "current_rows": result.current_rows,
         "labeled_rows": result.labeled_rows,
         "alerts": " ; ".join(alerts),
     }
+    extra = {key: value for key, value in extra.items() if value is not None}
     level = logging.WARNING if alerts else logging.INFO
     logger.log(
         level,
@@ -146,13 +158,18 @@ def log_monitoring_run(
         mlflow.log_metrics({
             "current_rows": result.current_rows,
             "labeled_rows": result.labeled_rows,
+            "champion_rows": result.champion_rows,
             "reference_rows": result.reference_rows,
             "drift_share": result.drift_share,
             "prediction_drift": float(result.prediction_drift),
             "positive_rate_reference": result.positive_rate_reference,
-            "positive_rate_current": result.positive_rate_current,
-            "positive_rate_shift": result.positive_rate_shift,
         })
+        # Absentes sous le minimum de prédictions du champion (src/training/monitoring.py).
+        if result.positive_rate_shift is not None:
+            mlflow.log_metrics({
+                "positive_rate_current": result.positive_rate_current,
+                "positive_rate_shift": result.positive_rate_shift,
+            })
         for version, scores in result.quality.items():
             mlflow.log_metrics({f"{name}_v{version}": value for name, value in scores.items()})
         for name, html in result.reports.items():

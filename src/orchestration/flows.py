@@ -163,7 +163,8 @@ def monitor_model_task(window_days: int = MODEL_MONITORING_WINDOW_DAYS) -> dict:
 
         versions = current["model_version"].unique()
         result = monitor(
-            reference_frame(training_orders, champion.model), current, decision_thresholds(versions)
+            reference_frame(training_orders, champion.model), current,
+            decision_thresholds(versions), champion.version,
         )
         training_roc_auc = training_scores(result.quality)
         found = alerts(result, training_roc_auc)
@@ -171,6 +172,7 @@ def monitor_model_task(window_days: int = MODEL_MONITORING_WINDOW_DAYS) -> dict:
         span.set_attributes(
             {"model_version": champion.version, "mlflow.run_id": run_id,
              "orders.current": result.current_rows, "orders.labeled": result.labeled_rows,
+             "orders.champion": result.champion_rows,
              "drift_share": result.drift_share, "alerts": len(found)}
         )
     report_monitoring(result, champion.version, training_roc_auc, found)
