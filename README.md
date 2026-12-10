@@ -159,7 +159,7 @@ La source des données est choisie par `TRAINING_SOURCE` :
 TRAINING_SOURCE=ducklake uv run python -m src.training.pipeline
 ```
 
-Chaque run MLflow enregistre ses métriques, la liste des variables et la provenance des données (numéro de snapshot DuckLake). L'API charge le champion **au démarrage** : il faut la redémarrer après un entraînement qui le change. Pour revenir à un modèle précédent, il suffit de replacer l'alias `champion` sur une version antérieure dans MLflow, puis de redémarrer l'API.
+Chaque run MLflow enregistre ses métriques, la liste des variables et la provenance des données (numéro de snapshot DuckLake). L'API charge le champion au démarrage, puis vérifie chaque minute (`MODEL_RELOAD_INTERVAL_SECONDS`) s'il a changé : elle le recharge sans redémarrer. Pour revenir à un modèle précédent, il suffit de replacer l'alias `champion` sur une version antérieure (`python -m src.training.promote --version 3`, par exemple).
 
 ## Import des commandes de l'ERP
 
