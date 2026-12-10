@@ -77,6 +77,31 @@ Deux environnements sur le même VPS, chacun avec son API (et son worker), sa ba
 - **`docker-compose.prod.yml`** : images publiées (`APP_VERSION`), ERP externe (`ERP_MONGO_URI`), secrets obligatoires sans valeur par défaut, limites de ressources (API 1 Go, orchestrateur 1,5 Go, Prefect 512 Mo, PostgreSQL 256 Mo), redémarrage automatique, ports publiés seulement en local. Mesuré le 2026-11-17 avec les images 0.2.0 : environ 1 Go utilisé au total après un entraînement.
 - **Coolify** : le compose de prod décrit la cible ; son déploiement sur le VPS (serveur Prefect et orchestrateur à côté des applications existantes) est l'étape suivante.
 
+## Mise à jour (2026-12-10) : taille et optimisation des images Docker
+
+Le VPS est partagé et son disque de démarrage est lent : chaque mégaoctet d'image se télécharge à chaque déploiement et occupe le disque. Le [`Dockerfile`](../../Dockerfile) limite donc ce que contiennent les images :
+
+- **Build multi-étapes avec uv** : une étape installe les dépendances depuis `uv.lock` (`uv sync --frozen`), l'image finale ne reçoit que l'environnement virtuel. Ni uv, ni son cache, ni les outils de compilation ne sont dans l'image. Les dépendances sont installées avant le code : leur couche reste en cache tant que le lock ne change pas.
+- **Base `python:3.12-slim`** : Debian minimale, sans compilateur ni documentation.
+- **Aucune dépendance de dev** : `--no-default-groups` exclut pytest, ruff, pylint, seaborn et `mlflow` complet.
+- **`mlflow-skinny` au lieu de `mlflow`** : client du registre sans le serveur ni l'interface web, inutiles pour charger et enregistrer des modèles. `mlflow` complet reste dans le groupe dev pour l'interface locale.
+- **Image orchestrateur séparée** : la cible `orchestrator` ajoute le groupe `orchestration` (Prefect, Evidently). L'image de l'API n'embarque ni l'un ni l'autre.
+- **`.dockerignore`** : seuls `pyproject.toml`, `uv.lock`, `alembic.ini`, `migrations/`, `src/` et `docker-entrypoint.sh` servent au build ; données locales, notebooks, tests, notes et ERP simulé restent dehors.
+- **Extensions DuckDB installées au build** (`ducklake`, `postgres`) : aucun téléchargement au démarrage en prod. L'extension `sqlite`, utile seulement en dev, n'est pas embarquée.
+- **Utilisateur non root** (`app`) : le conteneur ne tourne pas en root.
+- **`apt-get upgrade` et scan Trivy** : les correctifs de sécurité Debian sont appliqués au build, et la CI refuse une image qui contient une vulnérabilité critique corrigeable.
+
+Tailles mesurées le 2026-12-10 sur GHCR (somme des couches compressées, `docker buildx imagetools inspect`, `linux/amd64`) et en local (`docker images`, taille décompressée) :
+
+| Image | 0.2.0 compressée | 0.2.0 décompressée | 0.6.1 compressée |
+|---|---|---|---|
+| API (`industrialisation_ia_dans_cloud`) | ≈ 261 Mo | 1,13 Go | ≈ 265 Mo |
+| Orchestrateur (`industrialisation_ia_dans_cloud-orchestrator`) | ≈ 300 Mo | 1,33 Go | ≈ 426 Mo |
+
+L'image de l'API reste stable. Celle de l'orchestrateur a grossi d'environ 125 Mo avec Evidently (ADR-0017) : c'est le prix de la séparation, que l'API ne paie pas. L'essentiel de la taille vient des bibliothèques scientifiques (scikit-learn, pandas, NumPy, SciPy) et de DuckDB, nécessaires à l'entraînement et à la prédiction.
+
+Ces mesures remplacent la conséquence négative « l'entraînement dans l'image de l'application alourdit l'image » : le surcoût est mesuré et contenu. Le driver `psycopg`, noté comme manquant plus haut, est depuis dans les dépendances.
+
 ## Alternatives considered
 
 - **Docker Compose géré à la main** : respecte Docker, mais recrée HTTPS, déploiement et supervision que Coolify fournit déjà ; écarté.

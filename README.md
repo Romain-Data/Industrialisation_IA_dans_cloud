@@ -327,7 +327,7 @@ python scripts/coolify_power.py on prod           # rallumer la prod
 
 Coolify ne met une nouvelle version en service que si `/health/ready` répond ; sinon l'ancienne reste en place et la CI échoue.
 
-L'image Docker ([`Dockerfile`](Dockerfile)) est construite en plusieurs étapes avec uv, tourne avec un utilisateur non root et sert à la fois l'API (`api`, par défaut), l'entraînement (`train`), l'import de l'ERP (`etl`) et les migrations (`migrate`) ; la cible `orchestrator` ajoute Prefect et Evidently pour exécuter les flows.
+L'image Docker ([`Dockerfile`](Dockerfile)) est construite en plusieurs étapes avec uv, tourne avec un utilisateur non root et sert à la fois l'API (`api`, par défaut), l'entraînement (`train`), l'import de l'ERP (`etl`) et les migrations (`migrate`) ; la cible `orchestrator` ajoute Prefect et Evidently pour exécuter les flows. Elle est allégée (base `python:3.12-slim`, aucune dépendance de dev, `mlflow-skinny`, `.dockerignore`) : environ 265 Mo compressés pour l'API et 426 Mo pour l'orchestrateur en 0.6.1 (détails dans l'[ADR-0003](IndusIAdansCloud/ADR/ADR-0003%20-%20Choix%20de%20la%20plateforme%20de%20d%C3%A9ploiement.md#mise-à-jour-2026-12-10--taille-et-optimisation-des-images-docker)).
 
 ## Structure du dépôt
 
